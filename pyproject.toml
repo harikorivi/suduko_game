@@ -1,0 +1,14 @@
+[project]
+name = "sudoku_service"
+version = "0.1.0"
+description = "REST API to solve 9x9 Sudoku puzzles"
+requires-python = ">=3.9"
+dependencies = [
+    "fastapi>=0.110.0",
+    "uvicorn[standard]>=0.30.0",
+    "pydantic>=2.7.0"
+]
+
+[build-system]
+requires = ["setuptools", "wheel"]
+build-backend = "setuptools.build_meta"

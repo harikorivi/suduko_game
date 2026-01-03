@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Sudoku Image OCR Extraction Demo</title>
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.0.0/dist/tesseract.min.js"></script>
+  <script async src="https://docs.opencv.org/3.4.0/opencv.js"></script>
+  <script src="opencv-grid.js"></script>
+  <style>
+    body { font-family: Arial, sans-serif; background: #f7faff; color: #222; text-align: center;}
+    h2 { margin-top: 18px;}
+    .upload-dropzone {
+      margin: 0 auto 16px auto; width: 320px; height: 56px; 
+      border: 2.5px dashed #3c70bd; border-radius: 7px; display: flex;
+      align-items: center; justify-content: center;
+      background: #eef6fc; color: #447;
+      font-size: 1.13em; cursor: pointer;
+    }
+    #uploadBtn, #processBtn { font-size: 1em; padding: 6px 22px; margin: 6px 7px 14px 7px;}
+    #imgPreview { margin: 11px auto; display: block; border-radius: 5px; max-width: 324px; max-height: 240px; box-shadow: 0 2px 8px #b1cfe971;}
+    #spinner, #ocrProgMsg { color: #107b14; font-size: 1.07em; margin-top: 6px;}
+    #segGrid { display: grid; grid-template-columns: repeat(9, 28px); grid-template-rows: repeat(9, 28px); margin: 18px auto 8px auto; width: 260px;} 
+    .segCell { border: 1.5px solid #d5e0fa; width: 26px; height: 26px; background: #fff; }
+    #mainGrid { display: grid; grid-template-columns: repeat(9, 32px); grid-template-rows: repeat(9, 32px); margin: 10px auto 0 auto; width: 292px;}
+    .mainCell { border: 1px solid #bbc5de; width: 30px; height: 30px; background: #fafdff;}
+    .mainCell.ocr-lowconf { background: #ffe7e7; }
+    #ocrProgress { width: 80%; height: 11px; margin: 7px auto; display: block;}
+    #meta, #error { margin: 0 auto 9px auto; width: 70vw; max-width: 420px;}
+    #meta { color: #295; font-size: 0.97em;}
+    #error { color: #bb1620; font-size: 1.01em;}
+    #solveBtn { padding: 7px 30px; margin-top: 16px;}
+    @media (max-width: 600px) {
+      #mainGrid, #segGrid { width: 94vw; grid-template-columns: repeat(9, 9vw); grid-template-rows: repeat(9, 9vw);}
+      .mainCell, .segCell { width: 9vw; height: 9vw;}
+    }
+  </style>
+</head>
+<body>
+  <h2>Sudoku: Image-based Extract Grid (OCR)</h2>
+  <label for="fileElem" class="upload-dropzone" id="dropZone">
+    Drag & drop image or <button id="uploadBtn" type="button">Browse</button>
+    <input type="file" id="fileElem" accept="image/*" style="display:none;">
+  </label>
+  <img id="imgPreview"/>
+  <button id="processBtn" disabled>Process Image</button>
+  <div id="spinner"></div>
+  <div id="error"></div>
+  <div id="segGrid"></div>
+  <progress id="ocrProgress" max="81" value="0" style="display:none;"></progress>
+  <div id="ocrProgMsg"></div>
+  <div id="mainGrid"></div>
+  <div id="meta"></div>
+  <button id="solveBtn" style="display:none;">Solve</button>
+  <script>
+    let imgPreview = document.getElementById('imgPreview');
+    let fileElem = document.getElementById('fileElem');
+    let processBtn = document.getElementById('processBtn');
+    let spinner = document.getElementById('spinner');
+    let errorDiv = document.getElementById('error');
+    let segGridDiv = document.getElementById('segGrid');
+    let mainGridDiv = document.getElementById('mainGrid');
+    let ocrProgress = document.getElementById('ocrProgress');
+    let ocrProgMsg = document.getElementById('ocrProgMsg');
+    let metaDiv = document.getElementById('meta');
+    let solveBtn = document.getElementById('solveBtn');
+
+    let cellCanvases = [], ocrDigits = [], ocrConfidences = [];
+    
+    // UI: file/dnd
+    document.getElementById('uploadBtn').onclick = () => fileElem.click();
+    fileElem.onchange = (e) => {
+      errorDiv.textContent = '';
+      let file = fileElem.files[0]; if (!file) return;
+      let reader = new FileReader();
+      reader.onload = function(evt) {
+        imgPreview.src = evt.target.result;
+        imgPreview.style.display = "block";
+        processBtn.disabled = false;
+        segGridDiv.innerHTML = '';
+        mainGridDiv.innerHTML = '';
+        ocrProgress.style.display = "none";
+        metaDiv.textContent = '';
+      };
+      reader.readAsDataURL(file);
+    };
+
+    // Drag and drop support
+    let dropZone = document.getElementById('dropZone');
+    dropZone.ondragover = e => { e.preventDefault(); dropZone.style.background = "#e9f9ff"; };
+    dropZone.ondragleave = e => { e.preventDefault(); dropZone.style.background = ""; };
+    dropZone.ondrop = function(e) {
+      e.preventDefault();
+      dropZone.style.background = "";
+      fileElem.files = e.dataTransfer.files;
+      fileElem.onchange();
+    };
+
+    // Step 2: Grid segmentation
+    processBtn.onclick = () => {
+      errorDiv.textContent = '';
+      segGridDiv.innerHTML = '';
+      mainGridDiv.innerHTML = '';
+      metaDiv.textContent = '';
+      ocrProgress.value = 0; ocrProgress.style.display = "none";
+      ocrProgMsg.innerText = '';
+      spinner.innerText = "Detecting grid...";
+      cellCanvases = []; ocrDigits = []; ocrConfidences = [];
+      window.cv && cv.imread ? extractSegmentation() : setTimeout(extractSegmentation, 400);
+    };
+    function extractSegmentation() {
+      segmentSudokuGrid(imgPreview, function(cellArr, err) {
+        spinner.innerText = "";
+        if (err) { errorDiv.textContent = err; processBtn.disabled = false; return; }
+        if (!cellArr || cellArr.length !== 81) {
+          errorDiv.textContent = "Segmentation failed or did not detect full grid;\nTry another image or retake.";
+          return;
+        }
+        cellCanvases = cellArr;
+        segGridDiv.innerHTML = '';
+        cellCanvases.forEach((cnv, idx) => {
+          cnv.className = "segCell"; cnv.title = "Cell " + (idx + 1);
+          segGridDiv.appendChild(cnv);
+        });
+        runOcr();
+      });
+    }
+    // Step 3: OCR on each cell
+    async function runOcr() {
+      ocrDigits = [];
+      ocrConfidences = [];
+      metaDiv.textContent = '';
+      ocrProgress.value = 0; ocrProgress.max = 81; ocrProgress.style.display = "";
+      ocrProgMsg.innerText = "OCR processing cells...";
+      for (let i = 0; i < 81; ++i) {
+        let canvas = cellCanvases[i];
+        try {
+          let { data } = await Tesseract.recognize(canvas, "eng", {
+            tessedit_char_whitelist: "0123456789"
+          });
+          let digit = 0, conf = 0;
+          let line = data.text.replace(/[^\d]/g, "");
+          if (line.length === 1) {
+            digit = parseInt(line);
+            conf = data.words[0]?.confidence || data.confidence || 70;
+          }
+          ocrDigits[i] = digit;
+          ocrConfidences[i] = conf;
+        } catch {
+          ocrDigits[i] = 0; ocrConfidences[i] = 0;
+        }
+        ocrProgress.value = i + 1;
+        ocrProgMsg.innerText = "Processing cell " + (i + 1) + "/81";
+      }
+      assembleMainGrid();
+    }
+    // Step 4: Auto-pop UI grid
+    function assembleMainGrid() {
+      mainGridDiv.innerHTML = "";
+      for (let r=0; r<9; r++) {
+        for (let c=0; c<9; c++) {
+          let idx = r*9 + c;
+          let inp = document.createElement("input");
+          inp.type = "text";
+          inp.maxLength = 1;
+          inp.className = "mainCell" + (ocrConfidences[idx] && ocrConfidences[idx] < 65 ? " ocr-lowconf" : "");
+          inp.value = ocrDigits[idx] ? ocrDigits[idx] : "";
+          mainGridDiv.appendChild(inp);
+        }
+      }
+      ocrProgMsg.innerText = "";
+      ocrProgress.style.display = "none";
+      metaDiv.textContent = "Grid extracted! Check values, edit any OCR mistakes, then click Solve.";
+      solveBtn.style.display = "";
+      // Optionally scroll into view
+      setTimeout(() => mainGridDiv.scrollIntoView({ behavior: "smooth", block: "center" }), 300);
+    }
+  </script>
+</body>
+</html>

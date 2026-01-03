@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Sudoku Solver UI</title>
+  <style>
+    body { font-family: Arial, sans-serif; background: #fcfcfc; color: #222; text-align: center; }
+    h2 { margin-top: 36px; }
+    .sudoku-board {
+      margin: 30px auto 14px;
+      display: grid;
+      grid-template-columns: repeat(9, 38px);
+      grid-template-rows: repeat(9, 38px);
+      border: 3px solid #111;
+      width: 344px;
+    }
+    .cell {
+      border: 1px solid #bbb;
+      text-align: center;
+      font-size: 1.2em;
+      width: 36px;
+      height: 36px;
+      background: #fff;
+      outline: none;
+      transition: background 0.2s;
+    }
+    .cell[readonly] {
+      background: #f3f8fc;
+      color: #888;
+    }
+    .cell.block {
+      border-right: 3px solid #111 !important;
+    }
+    .cell.bottom {
+      border-bottom: 3px solid #111 !important;
+    }
+    .solved {
+      background: #eafed8;
+      transition: background 0.4s;
+    }
+    #solveBtn { padding: 8px 24px; font-size: 1em; margin-top: 10px; }
+    #meta { margin: 20px auto 0; color: #444; font-size: 0.97em;}
+    #error { color: #d3303d; margin: 8px 0 0 0; font-weight: 600;}
+  </style>
+</head>
+<body>
+  <h2>Sudoku Solver</h2>
+  <div>
+    <form id="sudokuForm" autocomplete="off">
+      <div class="sudoku-board" id="board"></div>
+      <button id="solveBtn" type="submit">Solve</button>
+      <div id="error"></div>
+      <div id="meta"></div>
+    </form>
+  </div>
+  <script>
+  // Initialize a blank Sudoku board
+  const boardDiv = document.getElementById('board');
+  const metaDiv = document.getElementById('meta');
+  const errorDiv = document.getElementById('error');
+  let cells = [];
+
+  // Optionally, you can preset some values here
+  // Example: see the same puzzle as before, with zeros for empty
+  const initial = [
+      [5,3,0,0,7,0,0,0,0],
+      [6,0,0,1,9,5,0,0,0],
+      [0,9,8,0,0,0,0,6,0],
+      [8,0,0,0,6,0,0,0,3],
+      [4,0,0,8,0,3,0,0,1],
+      [7,0,0,0,2,0,0,0,6],
+      [0,6,0,0,0,0,2,8,0],
+      [0,0,0,4,1,9,0,0,5],
+      [0,0,0,0,8,0,0,7,9]
+  ];
+
+  function createBoard(boardData) {
+    boardDiv.innerHTML = '';
+    cells = [];
+    for (let row = 0; row < 9; row++) {
+      for (let col = 0; col < 9; col++) {
+        const input = document.createElement('input');
+        input.type = 'text';
+        input.maxLength = 1;
+        input.className = 'cell' +
+          ((col === 2 || col === 5) ? ' block' : '') +
+          ((row === 2 || row === 5) ? ' bottom' : '');
+        input.dataset.row = row;
+        input.dataset.col = col;
+        // Only initial (nonzero) cells are editable
+        if (boardData[row][col] !== 0) {
+          input.value = boardData[row][col];
+          input.readOnly = true; // show original clues
+        } else {
+          input.value = '';
+        }
+        cells.push(input);
+        boardDiv.appendChild(input);
+      }
+    }
+  }
+
+  createBoard(initial);
+
+  function getGridFromInputs() {
+    let grid = [];
+    for (let r = 0; r < 9; r++) {
+      let row = [];
+      for (let c = 0; c < 9; c++) {
+        const v = cells[r * 9 + c].value.trim();
+        if (cells[r * 9 + c].readOnly) {
+          row.push(Number(initial[r][c]));
+        } else if (v === "" || isNaN(v)) {
+          row.push(0);
+        } else {
+          row.push(Number(v));
+        }
+      }
+      grid.push(row);
+    }
+    return grid;
+  }
+
+  function fillSolvedGrid(solved) {
+    for (let r = 0; r < 9; r++) {
+      for (let c = 0; c < 9; c++) {
+        const idx = r * 9 + c;
+        if (!cells[idx].readOnly) {
+          cells[idx].value = solved[r][c];
+          cells[idx].classList.add('solved');
+        }
+      }
+    }
+  }
+
+  function clearSolvedStyles() {
+    cells.forEach(cell => cell.classList.remove('solved'));
+  }
+
+  document.getElementById('sudokuForm').addEventListener('submit', async function(e) {
+    e.preventDefault();
+    errorDiv.textContent = '';
+    metaDiv.textContent = '';
+    clearSolvedStyles();
+    let grid = getGridFromInputs();
+
+    try {
+      const resp = await fetch('http://localhost:8080/api/v1/sudoku/solve', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ grid: grid })
+      });
+      if (resp.ok) {
+        const data = await resp.json();
+        fillSolvedGrid(data.solution);
+        metaDiv.textContent = `Solved in ${data.timeMs || data.time_ms || '?'} ms | Unique: ${data.unique ? "Yes": "No"}`;
+      } else {
+        const data = await resp.json().catch(()=>({}));
+        errorDiv.textContent = data.error || "API error occurred.";
+      }
+    } catch (ex) {
+      errorDiv.textContent = "Could not reach API: " + ex;
+    }
+  });
+
+  // Limit user input to digits 1-9 for editable cells only
+  boardDiv.addEventListener('input', function(evt) {
+    let v = evt.target.value.replace(/[^1-9]/g,'');
+    evt.target.value = v;
+  });
+
+  </script>
+</body>
+</html>
