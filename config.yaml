@@ -1,0 +1,28 @@
+# Tuned parameters for your phone screenshot style (white digits on darker tiles
+# with green outlines and mild glare). Keep conservative to avoid false positives.
+
+target_size: 450
+cell_margin: 3
+
+# Preprocessing
+contrast_alpha: 1.65  # a bit higher to make white digits pop
+blur_ksize: 5
+
+# Grid detection
+adapt_block: 21
+adapt_C: 3
+approx_eps_ratio: 0.02
+
+# Digit extraction
+# Use with the updated extractor that does non-inverted adaptive threshold
+# and has built-in fallbacks (Otsu + morphology open)
+digit_adapt_block: 15
+digit_adapt_C: 2       # slightly lower makes thresholding less strict
+clear_border_ratio: 0.1
+min_digit_area_ratio: 0.02
+
+# OCR
+ocr_psm: 10
+ocr_oem: 3
+ocr_whitelist: "123456789"
+ocr_min_conf: 60

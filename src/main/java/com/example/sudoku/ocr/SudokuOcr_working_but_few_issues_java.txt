@@ -1,0 +1,211 @@
+package com.example.sudoku.ocr;
+
+import org.bytedeco.javacpp.BytePointer;
+import org.bytedeco.opencv.opencv_core.*;
+import org.bytedeco.opencv.global.opencv_imgproc;
+import org.bytedeco.opencv.global.opencv_imgcodecs;
+import org.bytedeco.tesseract.TessBaseAPI;
+import java.io.File;
+import java.io.IOException;
+import java.nio.ByteBuffer;
+
+import static org.bytedeco.opencv.global.opencv_core.*;
+import static org.bytedeco.opencv.global.opencv_imgproc.*;
+import static org.bytedeco.opencv.global.opencv_imgcodecs.*; 
+import static org.bytedeco.tesseract.global.tesseract.*;
+
+public class SudokuOcr {
+
+    public static class OcrResult {
+        public final int[][] grid;
+        public final float[][] confidences;
+        
+        public OcrResult(int[][] grid, float[][] confidences) {
+            this.grid = grid;
+            this.confidences = confidences;
+        }
+    }
+
+    public static OcrResult extractGridAndConfFromImage(String imagePath) throws IOException {
+        
+        // 1. Setup Debug
+        String timestamp = String.valueOf(System.currentTimeMillis());
+        String debugDir = "ocr-debug-cells/" + timestamp;
+        new File(debugDir).mkdirs();
+        System.out.println("DEBUG: Saving Sub-Grid images to " + debugDir);
+
+        // 2. Load & Extract
+        Mat src = opencv_imgcodecs.imread(imagePath);
+        if (src.empty()) throw new IOException("Could not read image: " + imagePath);
+
+        Mat warpedGrid = SudokuGridExtractor.extractRectifiedGrid(src);
+        if (warpedGrid == null) throw new IOException("Failed to extract grid.");
+        imwrite(debugDir + "/_FULL_BOARD.png", warpedGrid);
+
+        // 3. Init Tesseract
+        TessBaseAPI api = new TessBaseAPI();
+        String tessDataPath = "src/main/resources/tessdata";
+        if (!new File(tessDataPath).exists()) tessDataPath = "tessdata"; 
+
+        if (api.Init(tessDataPath, "eng", OEM_LSTM_ONLY) != 0) {
+            api.End();
+            throw new IOException("Tesseract init failed.");
+        }
+        api.SetVariable("tessedit_char_whitelist", "123456789");
+        api.SetPageSegMode(PSM_SINGLE_CHAR);
+
+        // 4. HIERARCHICAL PROCESSING
+        int[][] grid = new int[9][9];
+        float[][] confidences = new float[9][9];
+
+        Mat grayGrid = new Mat();
+        cvtColor(warpedGrid, grayGrid, COLOR_BGR2GRAY);
+
+        int blockSize = 150; 
+
+        for (int blockRow = 0; blockRow < 3; blockRow++) {
+            for (int blockCol = 0; blockCol < 3; blockCol++) {
+                
+                // --- BLOCK CROP ---
+                // ADJUSTMENT: We relaxed the margins. 
+                // The previous 12px was too much for this new clean grid style.
+                // We use a safe 4px to remove just the line, but keep the numbers.
+                int bMar = 4;
+                
+                int bx = blockCol * blockSize;
+                int by = blockRow * blockSize;
+                
+                int safeX = bx + bMar;
+                int safeY = by + bMar;
+                int safeW = blockSize - (2 * bMar);
+                int safeH = blockSize - (2 * bMar);
+                
+                Mat cleanBlock = new Mat(grayGrid, new Rect(safeX, safeY, safeW, safeH));
+
+                // --- DEBUG: SUB-GRID IMAGE ---
+                // This is what you asked for. Check these images to see if the block is correct.
+                imwrite(debugDir + "/DEBUG_BLOCK_r" + blockRow + "_c" + blockCol + ".png", cleanBlock);
+                // -----------------------------
+
+                // --- CELL LOOP ---
+                double cellH = cleanBlock.rows() / 3.0;
+                double cellW = cleanBlock.cols() / 3.0;
+
+                for (int r = 0; r < 3; r++) {
+                    for (int c = 0; c < 3; c++) {
+                        int globalRow = (blockRow * 3) + r;
+                        int globalCol = (blockCol * 3) + c;
+
+                        int cx = (int) (c * cellW);
+                        int cy = (int) (r * cellH);
+                        int cw = (int) cellW;
+                        int ch = (int) cellH;
+                        
+                        // Safety clamp
+                        if (cx + cw > cleanBlock.cols()) cw = cleanBlock.cols() - cx;
+                        if (cy + ch > cleanBlock.rows()) ch = cleanBlock.rows() - cy;
+                        Mat rawCell = new Mat(cleanBlock, new Rect(cx, cy, cw, ch));
+
+                        // 1. Threshold
+                        Mat bin = new Mat();
+                        threshold(rawCell, bin, 200, 255, THRESH_BINARY);
+
+                        // 2. CLEANING (Modified to be LESS Aggressive)
+                        // We removed the logic that deleted things touching the wall.
+                        cleanCellArtifacts(bin);
+
+                        // 3. Morph Open (Speckle removal)
+                        Mat kernel = getStructuringElement(MORPH_RECT, new Size(2, 2));
+                        Mat clean = new Mat();
+                        morphologyEx(bin, clean, MORPH_OPEN, kernel);
+
+                        // 4. Check Empty
+                        if (countNonZero(clean) < 30) {
+                            grid[globalRow][globalCol] = 0;
+                            confidences[globalRow][globalCol] = 100.0f;
+                            continue;
+                        }
+
+                        // 5. Resize & Pad
+                        Mat enlarged = new Mat();
+                        resize(clean, enlarged, new Size(0, 0), 2.0, 2.0, INTER_LINEAR);
+
+                        Mat inverted = new Mat();
+                        bitwise_not(enlarged, inverted);
+
+                        Mat padded = new Mat();
+                        int pad = 10; 
+                        copyMakeBorder(inverted, padded, pad, pad, pad, pad, BORDER_CONSTANT, new Scalar(255));
+
+                        // Debug Save Cell
+                        imwrite(debugDir + "/cell_r" + globalRow + "_c" + globalCol + ".png", padded);
+
+                        // 6. OCR
+                        api.SetImage(matToBytes(padded), padded.cols(), padded.rows(), 1, padded.cols());
+                        BytePointer outText = api.GetUTF8Text();
+                        String text = outText.getString().trim();
+                        int conf = api.MeanTextConf();
+                        outText.deallocate();
+
+                        if (!text.isEmpty() && Character.isDigit(text.charAt(0))) {
+                            try {
+                                grid[globalRow][globalCol] = Integer.parseInt(text.substring(0, 1));
+                                confidences[globalRow][globalCol] = (float) conf;
+                            } catch (NumberFormatException e) {
+                                grid[globalRow][globalCol] = 0;
+                            }
+                        } else {
+                            grid[globalRow][globalCol] = 0;
+                        }
+                    }
+                }
+            }
+        }
+
+        api.End();
+        return new OcrResult(grid, confidences);
+    }
+
+    /**
+     * SAFE CLEANER:
+     * Only deletes artifacts that are clearly NOT digits.
+     * We REMOVED the "touching side" check because clean digits often touch sides.
+     */
+    private static void cleanCellArtifacts(Mat bin) {
+        MatVector contours = new MatVector();
+        findContours(bin, contours, RETR_EXTERNAL, CHAIN_APPROX_SIMPLE);
+
+        for (long i = 0; i < contours.size(); i++) {
+            Mat cnt = contours.get(i);
+            Rect rect = boundingRect(cnt);
+            
+            double aspectRatio = (double) rect.height() / (double) rect.width();
+
+            // Condition: ONLY delete if it is extremely thin (Line Artifact)
+            // Digits like '1' usually have AR ~ 3.0 or 4.0.
+            // Grid lines usually have AR > 6.0 or 7.0.
+            // We relaxed this from 3.5 to 6.0 to be safe.
+            boolean isThinLine = aspectRatio > 6.0;
+
+            // REMOVED: boolean touchesSide = ... 
+            // We no longer delete objects just because they touch the side.
+
+            if (isThinLine) {
+                rectangle(bin, rect, new Scalar(0), -1, LINE_8, 0);
+            }
+        }
+    }
+
+    public static int[][] extractGridFromImage(String imagePath) throws IOException {
+        OcrResult result = extractGridAndConfFromImage(imagePath);
+        return result.grid;
+    }
+
+    private static BytePointer matToBytes(Mat mat) {
+        if (!mat.isContinuous()) { mat = mat.clone(); }
+        ByteBuffer buffer = mat.createBuffer();
+        byte[] bytes = new byte[mat.cols() * mat.rows() * mat.channels()];
+        buffer.get(bytes);
+        return new BytePointer(bytes);
+    }
+}

@@ -1,0 +1,175 @@
+package com.example.sudoku.ocr;
+
+import org.bytedeco.javacpp.BytePointer;
+import org.bytedeco.opencv.opencv_core.*;
+import org.bytedeco.opencv.global.opencv_imgproc;
+import org.bytedeco.opencv.global.opencv_imgcodecs;
+import org.bytedeco.tesseract.TessBaseAPI;
+import java.io.File;
+import java.io.IOException;
+import java.nio.ByteBuffer;
+
+import static org.bytedeco.opencv.global.opencv_core.*;
+import static org.bytedeco.opencv.global.opencv_imgproc.*;
+import static org.bytedeco.opencv.global.opencv_imgcodecs.*; 
+import static org.bytedeco.tesseract.global.tesseract.*;
+
+public class SudokuOcr {
+
+    /**
+     * Data structure to hold the result
+     */
+    public static class OcrResult {
+        public final int[][] grid;          // The recognized numbers (0 for empty)
+        public final float[][] confidences; // Confidence score (0-100)
+        
+        public OcrResult(int[][] grid, float[][] confidences) {
+            this.grid = grid;
+            this.confidences = confidences;
+        }
+    }
+
+    /**
+     * MAIN METHOD
+     */
+    public static OcrResult extractGridAndConfFromImage(String imagePath) throws IOException {
+        
+        // 1. Setup Debug Directory
+        String timestamp = String.valueOf(System.currentTimeMillis());
+        String debugDir = "ocr-debug-cells/" + timestamp;
+        File dir = new File(debugDir);
+        if (!dir.exists()) {
+            dir.mkdirs();
+        }
+        System.out.println("DEBUG MODE ON: Saving cell images to " + debugDir);
+
+        // 2. Load Image & Extract Grid
+        Mat src = opencv_imgcodecs.imread(imagePath);
+        if (src.empty()) throw new IOException("Could not read image: " + imagePath);
+
+        Mat warpedGrid = SudokuGridExtractor.extractRectifiedGrid(src);
+        if (warpedGrid == null) throw new IOException("Failed to extract grid.");
+
+        imwrite(debugDir + "/_FULL_BOARD.png", warpedGrid);
+
+        // 3. Init Tesseract
+        TessBaseAPI api = new TessBaseAPI();
+        String tessDataPath = "src/main/resources/tessdata";
+        if (!new File(tessDataPath).exists()) tessDataPath = "tessdata"; 
+
+        if (api.Init(tessDataPath, "eng", OEM_LSTM_ONLY) != 0) {
+            api.End();
+            throw new IOException("Tesseract init failed.");
+        }
+        
+        // Digits only
+        api.SetVariable("tessedit_char_whitelist", "123456789");
+        api.SetPageSegMode(PSM_SINGLE_CHAR);
+
+        // 4. Slice & OCR
+        int[][] grid = new int[9][9];
+        float[][] confidences = new float[9][9];
+
+        Mat grayGrid = new Mat();
+        cvtColor(warpedGrid, grayGrid, COLOR_BGR2GRAY);
+
+        int cellSize = 50;
+        
+        // UPDATE 1: Margin = 6.
+        // This cuts 12px total (6 from each side), leaving a 38x38 box.
+        // This removes the "L" corners but keeps the digits.
+        int margin = 6;    
+
+        // Kernel for noise removal (morphology)
+        Mat kernel = getStructuringElement(MORPH_RECT, new Size(2, 2));
+
+        for (int row = 0; row < 9; row++) {
+            for (int col = 0; col < 9; col++) {
+                
+                // --- Step A: Crop ---
+                int x = (col * cellSize) + margin;
+                int y = (row * cellSize) + margin;
+                int w = cellSize - (2 * margin);
+                int h = cellSize - (2 * margin);
+                Rect cellRect = new Rect(x, y, w, h);
+                Mat cell = new Mat(grayGrid, cellRect);
+
+                // --- Step B: Threshold ---
+                Mat bin = new Mat();
+                threshold(cell, bin, 200, 255, THRESH_BINARY);
+
+                // --- Step C: Noise Cleaning (New Fix for '1') ---
+                // This removes small "specks" (like the triangle artifact) 
+                // without deleting the solid number.
+                Mat clean = new Mat();
+                morphologyEx(bin, clean, MORPH_OPEN, kernel);
+
+                // --- Step D: Check Empty ---
+                int whitePixels = countNonZero(clean);
+                
+                // UPDATE 2: Strict Area Filter
+                // If pixels < 35, it's likely just a remaining border sliver, not a digit.
+                // A thin '1' usually has ~60-80 pixels.
+                if (whitePixels < 35) {
+                    grid[row][col] = 0;
+                    confidences[row][col] = 100.0f;
+                    continue;
+                }
+
+                // --- Step E: UPSCALE & PAD ---
+                // Resize 2x
+                Mat enlarged = new Mat();
+                resize(clean, enlarged, new Size(0, 0), 2.0, 2.0, INTER_LINEAR);
+
+                // Invert (Black Text on White)
+                Mat inverted = new Mat();
+                bitwise_not(enlarged, inverted);
+
+                // Add Padding (Safe Zone)
+                Mat padded = new Mat();
+                int pad = 10;
+                copyMakeBorder(inverted, padded, pad, pad, pad, pad, BORDER_CONSTANT, new Scalar(255));
+
+                // --- Debug Save ---
+                String baseName = debugDir + "/cell_r" + row + "_c" + col;
+                imwrite(baseName + "_final.png", padded);
+
+                // --- Step F: OCR ---
+                api.SetImage(matToBytes(padded), padded.cols(), padded.rows(), 1, padded.cols());
+                BytePointer outText = api.GetUTF8Text();
+                String text = outText.getString().trim();
+                int conf = api.MeanTextConf();
+                outText.deallocate();
+
+                System.out.println("Row " + row + " Col " + col + ": Read='" + text + "' Conf=" + conf);
+
+                if (!text.isEmpty() && Character.isDigit(text.charAt(0))) {
+                    try {
+                        grid[row][col] = Integer.parseInt(text.substring(0, 1));
+                        confidences[row][col] = (float) conf;
+                    } catch (NumberFormatException e) {
+                        grid[row][col] = 0;
+                    }
+                } else {
+                    grid[row][col] = 0;
+                }
+            }
+        }
+
+        api.End();
+        return new OcrResult(grid, confidences);
+    }
+
+    public static int[][] extractGridFromImage(String imagePath) throws IOException {
+        OcrResult result = extractGridAndConfFromImage(imagePath);
+        return result.grid;
+    }
+
+    private static BytePointer matToBytes(Mat mat) {
+        if (!mat.isContinuous()) { mat = mat.clone(); }
+        ByteBuffer buffer = mat.createBuffer();
+        byte[] bytes = new byte[mat.cols() * mat.rows() * mat.channels()];
+        buffer.get(bytes);
+        return new BytePointer(bytes);
+    }
+}

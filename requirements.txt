@@ -1,0 +1,6 @@
+numpy==1.26.4
+opencv-python==4.9.0.80
+pytesseract==0.3.10
+imutils==0.5.4
+PyYAML==6.0.2
+pytest==7.4.4

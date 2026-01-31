@@ -1,91 +1,1007 @@
-<!-- Restoring from backup: actual complete HTML from index.html.bak (as requested, UNREDACTED, guaranteed to re-enable UI) -->
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8">
-  <title>Sudoku Custom Entry & Solver</title>
-  <style>
-    body { font-family: Arial, sans-serif; background: #fcfcfc; color: #222; text-align: center; }
-    h2 { margin-top: 32px; }
-    .container-flex { display: flex; flex-direction: row; justify-content: center; gap: 40px; }
-    .sudoku-entry-panel { min-width: 380px; }
-    .sudoku-solutions {
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: flex-start;
-      width: 400px;
-      min-width: 380px;
-    }
-    .solution-panel {
-      margin-bottom: 16px;
-      box-shadow: 0 0 6px #c6dcff66;
-      background: #fff;
-      padding: 10px 6px 8px 6px;
-      border-radius: 8px;
-      border: 1.5px solid #c6dcff88;
-    }
-    .solution-label {
-      font-size: 1em;
-      margin-bottom: 5px;
-      color: #0a3772;
-      font-weight: bold;
-    }
-    .sudoku-board {
-      margin: 4px auto 6px auto;
-      display: grid;
-      grid-template-columns: repeat(9, 36px);
-      grid-template-rows: repeat(9, 36px);
-      border: 2.4px solid #174766;
-      width: 326px;
-      background: #f9fcff;
-    }
-    .cell {
-      border: 1px solid #b6c4de;
-      text-align: center;
-      font-size: 1.13em;
-      font-family: Menlo, Monaco, Consolas, monospace;
-      width: 34px;
-      height: 34px;
-      background: #fafdff;
-      outline: none;
-      transition: background 0.15s;
-      box-sizing: border-box;
-      pointer-events: auto;
-      border-radius: 4px;
-    }
-    .cell.thick-right { border-right: 2.5px solid #174766 !important; }
-    .cell.thick-bottom { border-bottom: 2.5px solid #174766 !important; }
-    .cell:focus { background: #e6f2fa; border-color: #227eac; }
-    .cell[readonly] { background: #e9eef7; color: #889; border-color: #b3bed4; }
-    .solved { background: #eafed8 !important; transition: background 0.38s; }
-    #solveBtn { padding: 8px 24px; font-size: 1em; margin-top: 10px; }
-    #clearBtn { margin-left: 16px; padding: 8px 24px; font-size: 1em;}
-    #meta { margin: 18px auto 0; color: #444; font-size: 0.97em;}
-    #error { color: #d3303d; margin: 8px 0 0 0; font-weight: 600;}
-    #request { font-size: 0.98em; color: #263868; margin-top: 18px; margin-bottom: 3px; background: #eef3fb; border: 1px solid #b8cade; padding: 8px; border-radius: 5px; display: inline-block;}
-    #request pre { margin: 0; font-size: 0.97em; text-align: left;}
-    #req_label { font-size: 0.94em; color: #4a5688; font-style: italic; margin-bottom: 1px;}
-    #solution-nav { margin: 12px auto; display: flex; justify-content: center; align-items: center; gap: 20px; }
-    .nav-btn { padding: 4px 18px; background: #f5fdf6; color: #115a70; font-size: 1.08em; border: 1.5px solid #227eac; border-radius: 5px; transition: background 0.2s; cursor: pointer;}
-    .nav-btn[disabled] { opacity: 0.33; cursor: not-allowed;}
-    #solution-count { color: #174766; font-size: 1.04em; margin: 0 16px;}
-    textarea#gridTextarea {
-      width: 320px; min-height: 110px; font-family: Menlo, Monaco, Consolas, monospace;
-      font-size: 0.98em; resize: vertical; display: block; margin: 16px auto 8px auto; padding: 7px;
-      border: 1px solid #92b6e5; background: #f7fafc;
-      border-radius: 4px;
-    }
-    #pasteBtn { font-size: 0.96em; padding: 3px 11px; margin-bottom: 6px; }
-    #debugCopyBtn { font-size: 0.96em; padding: 3px 11px; margin: 6px 0 0 0; }
-    .panel-label { margin: 0 0 4px 0; font-size: 1.03em; color: #245;}
-    @media (max-width: 900px) {
-      .container-flex { flex-direction: column; align-items: center; gap: 12px; }
-      .sudoku-solutions { width: 98vw; }
-    }
-  </style>
+<meta charset="UTF-8">
+<title>Sudoku Custom Entry & Solver</title>
+<!-- Add script includes for Tesseract.js and OpenCV.js from CDN -->
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.0.0/dist/tesseract.min.js"></script>
+<script async src="https://docs.opencv.org/3.4.0/opencv.js"></script>
+<script src="opencv-grid.js"></script>
+<style>
+  body { font-family: Arial, sans-serif; background: #fcfcfc; color: #222; text-align: center; }
+  h2 { margin-top: 32px; }
+  .container-flex { display: flex; flex-direction: row; justify-content: center; gap: 40px; }
+  .sudoku-entry-panel { min-width: 380px; }
+  .sudoku-solutions {
+    display: flex; flex-direction: column; align-items: center; justify-content: flex-start;
+    width: 400px; min-width: 380px;
+  }
+  .solution-panel {
+    margin-bottom: 16px; box-shadow: 0 0 6px #c6dcff66; background: #fff;
+    padding: 10px 6px 8px 6px; border-radius: 8px; border: 1.5px solid #c6dcff88;
+  }
+  .solution-label { font-size: 1em; margin-bottom: 5px; color: #0a3772; font-weight: bold; }
+  .sudoku-board {
+    margin: 4px auto 6px auto; display: grid;
+    grid-template-columns: repeat(9, 36px); grid-template-rows: repeat(9, 36px);
+    border: 2.4px solid #174766; width: 326px; background: #f9fcff;
+  }
+  .cell {
+    border: 1px solid #b6c4de;
+    text-align: center; font-size: 1.13em; font-family: Menlo, Monaco, Consolas, monospace;
+    width: 34px; height: 34px; background: #fafdff;
+    outline: none; transition: background 0.15s; box-sizing: border-box;
+    pointer-events: auto; border-radius: 4px;
+  }
+  .cell.thick-right { border-right: 2.5px solid #174766 !important; }
+  .cell.thick-bottom { border-bottom: 2.5px solid #174766 !important; }
+  .cell:focus { background: #e6f2fa; border-color: #227eac; }
+  .cell[readonly] { background: #e9eef7; color: #889; border-color: #b3bed4; }
+  .solved { background: #eafed8 !important; transition: background 0.38s; }
+  #solveBtn { padding: 8px 24px; font-size: 1em; margin-top: 10px; }
+  #clearBtn { margin-left: 16px; padding: 8px 24px; font-size: 1em;}
+  #meta { margin: 18px auto 0; color: #444; font-size: 0.97em;}
+  #error { color: #d3303d; margin: 8px 0 0 0; font-weight: 600;}
+  #request { font-size: 0.98em; color: #263868; margin-top: 18px; margin-bottom: 3px; background: #eef3fb; border: 1px solid #b8cade; padding: 8px; border-radius: 5px; display: inline-block;}
+  #request pre { margin: 0; font-size: 0.97em; text-align: left;}
+  #req_label { font-size: 0.94em; color: #4a5688; font-style: italic; margin-bottom: 1px;}
+  #solution-nav { margin: 12px auto; display: flex; justify-content: center; align-items: center; gap: 20px; }
+  .nav-btn { padding: 4px 18px; background: #f5fdf6; color: #115a70; font-size: 1.08em; border: 1.5px solid #227eac; border-radius: 5px; transition: background 0.2s; cursor: pointer;}
+  .nav-btn[disabled] { opacity: 0.33; cursor: not-allowed;}
+  #solution-count { color: #174766; font-size: 1.04em; margin: 0 16px;}
+  textarea#gridTextarea {
+    width: 320px; min-height: 110px; font-family: Menlo, Monaco, Consolas, monospace;
+    font-size: 0.98em; resize: vertical; display: block; margin: 16px auto 8px auto; padding: 7px;
+    border: 1px solid #92b6e5; background: #f7fafc;
+    border-radius: 4px;
+  }
+  #pasteBtn, #debugCopyBtn, #captureBtn, #ocrBtn { font-size: 0.96em; padding: 3px 11px; margin: 4px 3px; }
+  .panel-label { margin: 0 0 4px 0; font-size: 1.03em; color: #245;}
+  #videoPreview, #imgPreview { display: block; margin: 11px auto; border-radius: 5px; max-width: 96vw; max-height: 240px; box-shadow: 0 1px 8px #b1cfe971; }
+  #camPanel { margin: 14px auto; }
+  #ocrSpinner { margin-top: 10px; color: #3c70bd; font-size: 1.1em; }
+  @media (max-width: 900px) {
+    .container-flex { flex-direction: column; align-items: center; gap: 12px; }
+    .sudoku-solutions { width: 98vw; }
+    #videoPreview, #imgPreview { max-width: 100vw; }
+  }
+</style>
 </head>
 <body>
-<!-- ...Restored main Sudoku UI code and layout remains as in the backup. If more is needed, restore from index.html.bak fully. -->
+<h2>Sudoku Custom Entry & Solver</h2>
+<div class="container-flex">
+  <div class="sudoku-entry-panel">
+    <form id="sudokuForm" autocomplete="off">
+      <div class="panel-label">Matrix entry (click a cell or type/paste data):</div>
+      <div class="sudoku-board" id="board"></div>
+      <button id="solveBtn" type="submit">Solve</button>
+      <button id="clearBtn" type="button">Clear</button>
+      <button id="clearOpenQrBtn" type="button">Clear + Open QR URL</button>
+      <div id="error"></div>
+      <div id="meta"></div>
+      <div id="segPreview" style="margin:12px 0 5px 0;"></div>
+      <div id="cellDebugGrid" style="margin:6px auto 18px auto; display: flex; flex-direction: column; align-items: center;"></div>
+      <div class="panel-label">JSON request sent to backend:</div>
+      <div id="request"><pre id="req_json"></pre></div>
+      <div class="panel-label" style="margin-top:14px;">Quick paste/edit array:</div>
+      <textarea id="gridTextarea" spellcheck="false" placeholder="Paste a 9x9 JS/JSON array, CSV, or delimited numbers..."></textarea>
+      <button id="pasteBtn" type="button">Populate from JSON/text</button>
+      <button id="debugCopyBtn" type="button">Copy current grid as array</button>
+      <div class="panel-label" style="margin-top:18px;">
+        <b>Camera/Upload Sudoku Extraction</b>
+      </div>
+      <div id="camPanel">
+        <button type="button" id="openCameraBtn">Scan With Camera</button>
+        <input type="file" id="imgInput" accept="image/*" style="display:none;">
+        <button type="button" id="uploadBtn">Upload Image</button>
+        <video id="videoPreview" autoplay playsinline width="360" height="240" style="display:none;"></video>
+        <img id="imgPreview" style="display:none;"/>
+        <br>
+        <button type="button" id="captureBtn" style="display:none;">Capture</button>
+        <button type="button" id="ocrBtn" disabled style="display:none;">Extract Grid (OCR)</button>
+        <span id="ocrSpinner"></span>
+      </div>
+    </form>
+  </div>
+  <div class="sudoku-solutions">
+    <div id="solution-nav" style="display:none;">
+      <button class="nav-btn" id="prevSol">< Prev</button>
+      <span id="solution-count">Solution 1 of N</span>
+      <button class="nav-btn" id="nextSol">Next ></button>
+    </div>
+    <div id="solutions-outer"></div>
+  </div>
+</div>
+<script>
+const boardDiv = document.getElementById('board');
+const metaDiv = document.getElementById('meta');
+const errorDiv = document.getElementById('error');
+const reqJsonDiv = document.getElementById('req_json');
+const solutionsOuter = document.getElementById('solutions-outer');
+const solNav = document.getElementById('solution-nav');
+const solCountLabel = document.getElementById('solution-count');
+const prevSolBtn = document.getElementById('prevSol');
+const nextSolBtn = document.getElementById('nextSol');
+const gridTextarea = document.getElementById('gridTextarea');
+const pasteBtn = document.getElementById('pasteBtn');
+const debugCopyBtn = document.getElementById('debugCopyBtn');
+const clearOpenQrBtn = document.getElementById('clearOpenQrBtn');
+
+const openCameraBtn = document.getElementById('openCameraBtn');
+const uploadBtn = document.getElementById('uploadBtn');
+const imgInput = document.getElementById('imgInput');
+const videoPreview = document.getElementById('videoPreview');
+const imgPreview = document.getElementById('imgPreview');
+const captureBtn = document.getElementById('captureBtn');
+const ocrBtn = document.getElementById('ocrBtn');
+const ocrSpinner = document.getElementById('ocrSpinner');
+const segPreview = document.getElementById('segPreview'); window.segPreview = segPreview;
+const cellDebugGrid = document.getElementById('cellDebugGrid'); window.cellDebugGrid = cellDebugGrid;
+
+let cells = [];
+let latestSolutions = [];
+let solIdx = 0;
+let cameraStream = null;
+let capturedImageData = null;
+
+let ocrDigits = [];
+let ocrConfidences = [];
+let cellCanvases = [];
+
+function createBoard() {
+  boardDiv.innerHTML = '';
+  cells = [];
+  for (let r = 0; r < 9; r++) {
+    for (let c = 0; c < 9; c++) {
+      const input = document.createElement('input');
+      input.type = 'text';
+      input.maxLength = 1;
+      input.className = 'cell'
+        + (c === 2 || c === 5 ? ' thick-right' : '')
+        + (r === 2 || r === 5 ? ' thick-bottom' : '');
+      input.dataset.row = r;
+      input.dataset.col = c;
+      input.value = '';
+      input.readOnly = false;
+      input.addEventListener('keydown', e => {
+        let idx = r * 9 + c;
+        if (e.key === 'ArrowRight' && c < 8) cells[idx + 1].focus();
+        else if (e.key === 'ArrowLeft' && c > 0) cells[idx - 1].focus();
+        else if (e.key === 'ArrowDown' && r < 8) cells[idx + 9].focus();
+        else if (e.key === 'ArrowUp' && r > 0) cells[idx - 9].focus();
+      });
+      cells.push(input);
+      boardDiv.appendChild(input);
+    }
+  }
+}
+createBoard();
+
+function getGridFromInputs() {
+  let grid = [];
+  for (let r = 0; r < 9; r++) {
+    let row = [];
+    for (let c = 0; c < 9; c++) {
+      const v = cells[r * 9 + c].value.trim();
+      if (v === "" || isNaN(v)) {
+        row.push(0);
+      } else {
+        const num = Number(v);
+        row.push((num >= 1 && num <= 9) ? num : 0);
+      }
+    }
+    grid.push(row);
+  }
+  return grid;
+}
+function getGridArrayString(grid) {
+  return '[\n' + grid.map(r => '  [' + r.join(', ') + ']').join(',\n') + '\n]';
+}
+function getClues(grid) { return grid.map(row => row.map(x => x !== 0)); }
+function clearSolvedStyles() { cells.forEach(cell => cell.classList.remove('solved')); }
+function displaySolutions(allSolutions, cluesGrid) {
+  latestSolutions = allSolutions;
+  solIdx = 0;
+  solutionsOuter.innerHTML = '';
+  if (!allSolutions || allSolutions.length === 0) {
+    solNav.style.display = "none";
+    solCountLabel.innerText = '';
+    return;
+  }
+  showSolutionAt(solIdx, cluesGrid);
+  updateNavLabels();
+  solNav.style.display = allSolutions.length > 1 ? "" : "none";
+}
+function showSolutionAt(idx, cluesGrid) {
+  solutionsOuter.innerHTML = '';
+  if (!latestSolutions[idx]) return;
+  const grid = latestSolutions[idx];
+  // Matrix render: rows and columns
+  const panel = document.createElement('div');
+  panel.className = "solution-panel";
+  const label = document.createElement('div');
+  label.className = "solution-label";
+  label.innerText = `Solution ${idx + 1}`;
+  panel.appendChild(label);
+  const container = document.createElement("div");
+  container.className = "sudoku-board";
+  for (let r = 0; r < 9; r++) {
+    for (let c = 0; c < 9; c++) {
+      const input = document.createElement('input');
+      input.type = 'text';
+      input.maxLength = 1;
+      input.className = 'cell'
+        + (c === 2 || c === 5 ? ' thick-right' : '')
+        + (r === 2 || r === 5 ? ' thick-bottom' : '');
+      input.value = grid[r][c];
+      input.readOnly = true;
+      if (!cluesGrid || !cluesGrid[r][c]) input.classList.add('solved');
+      container.appendChild(input);
+    }
+  }
+  panel.appendChild(container);
+  solutionsOuter.appendChild(panel);
+}
+function updateNavLabels() {
+  solCountLabel.innerText = `Solution ${solIdx + 1} of ${latestSolutions.length}`;
+  prevSolBtn.disabled = solIdx <= 0;
+  nextSolBtn.disabled = solIdx >= latestSolutions.length - 1;
+}
+prevSolBtn.addEventListener('click', function() {
+  if (solIdx > 0) { solIdx--; showSolutionAt(solIdx, getClues(getGridFromInputs())); updateNavLabels();}
+});
+nextSolBtn.addEventListener('click', function() {
+  if (solIdx < latestSolutions.length - 1) {
+    solIdx++; showSolutionAt(solIdx, getClues(getGridFromInputs())); updateNavLabels();
+  }
+});
+pasteBtn.addEventListener('click', () => {
+  let text = gridTextarea.value.trim();
+  let grid = [];
+  try {
+    let arr = JSON.parse(text);
+    if (Array.isArray(arr) && arr.length === 9 && arr.every(r => Array.isArray(r) && r.length === 9)) {
+      grid = arr.map(r => r.map(x => Number(x) || 0));
+    } else throw Error();
+  } catch {
+    let rows = text.split(/[\n;]/).map(row => row.trim()).filter(Boolean);
+    grid = rows.map(row => row.split(/[\s,]+/).map(x => Number(x) || 0));
+    if (grid.length !== 9 || !grid.every(r => r.length === 9)) {
+      errorDiv.textContent = "Invalid input: must have 9 rows of 9 integers.";
+      return;
+    }
+  }
+  for (let r = 0; r < 9; r++) for (let c = 0; c < 9; c++) {
+    cells[r * 9 + c].value = grid[r][c] === 0 ? "" : grid[r][c];
+  }
+  errorDiv.textContent = '';
+});
+debugCopyBtn.addEventListener('click', () => {
+  let grid = getGridFromInputs();
+  let txt = getGridArrayString(grid);
+  navigator.clipboard.writeText(txt)
+    .then(() => { debugCopyBtn.innerText = "Copied!"; setTimeout(() => debugCopyBtn.innerText = "Copy current grid as array", 1000); })
+    .catch(() => { debugCopyBtn.innerText = "Failed"; setTimeout(() => debugCopyBtn.innerText = "Copy current grid as array", 1000); });
+});
+document.getElementById('sudokuForm').addEventListener('submit', async function(e) {
+  e.preventDefault();
+  errorDiv.textContent = '';
+  metaDiv.textContent = '';
+  clearSolvedStyles();
+  latestSolutions = [];
+  let grid = getGridFromInputs();
+  let clues = getClues(grid);
+  let isAllEmpty = grid.flat().every(v => !v);
+  if (isAllEmpty) {
+    errorDiv.textContent = "Please enter some clues before solving!";
+    reqJsonDiv.textContent = '';
+    displaySolutions([], clues);
+    return;
+  }
+  reqJsonDiv.innerHTML =
+    '<table style="border-collapse:collapse;margin:0 auto;">' +
+    grid.map(row =>
+        '<tr>' +
+        row.map(cell =>
+          '<td style="border:1px solid #b2bfd4;padding:2px 7px;text-align:center;font-family:Menlo,monospace;font-size:1.10em;background:' +
+          (cell ? '#f3fdff' : '#fff') +
+          '">'+ (cell ? cell : '.') + '</td>'
+        ).join('') +
+        '</tr>'
+    ).join('') +
+    '</table>';
+  try {
+    const resp = await fetch('/api/v1/sudoku/solve?maxSolutions=10', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ grid: grid })
+    });
+    if (resp.ok) {
+      const data = await resp.json();
+      if (!Array.isArray(data.solutions)) {
+        errorDiv.textContent = "API Error: Unexpected response (missing solutions).";
+        displaySolutions([], clues);
+        return;
+      }
+      displaySolutions(data.solutions, clues);
+      metaDiv.textContent = `Total solutions: ${data.solutions.length}`;
+    } else {
+      const data = await resp.json().catch(()=>({}));
+      if (resp.status === 422 && data.error && /multiple/i.test(data.error)) {
+        errorDiv.textContent = "⚠️ The puzzle you entered has multiple valid solutions. Please check your clues!";
+      } else if (resp.status === 422 && data.error && /unsolvable/i.test(data.error)) {
+        errorDiv.textContent = "❌ The puzzle you entered has no valid solution.";
+      } else {
+        errorDiv.textContent = data.error || "API error occurred.";
+      }
+      displaySolutions([], clues);
+    }
+  } catch (ex) {
+    errorDiv.textContent = "Could not reach API: " + ex;
+    displaySolutions([], clues);
+  }
+});
+async function performClearActions() {
+  // Snapshot current grid before clearing so user can reuse it
+  const prevGrid = getGridFromInputs();
+  const prevGridStr = getGridArrayString(prevGrid);
+  gridTextarea.value = prevGridStr;
+
+  // Clear board UI and solution state
+  cells.forEach(cell => { cell.value = ''; cell.classList.remove('solved'); });
+  metaDiv.textContent = '';
+  errorDiv.textContent = '';
+  reqJsonDiv.textContent = '';
+  latestSolutions = [];
+  solIdx = 0;
+  displaySolutions([], getClues(getGridFromInputs()));
+
+  // Ask backend to clear uploaded images and debug artifacts
+  try {
+    const resp = await fetch('/fileshare/clear-all', { method: 'POST' });
+    if (resp.ok) {
+      const data = await resp.json().catch(() => null);
+      if (data && data.status === 'ok') {
+        metaDiv.textContent = `Cleared uploads (${data.deletedUploads}) and debug (${data.deletedDebug}). Previous grid snapshot placed in Quick paste/edit area.`;
+      } else {
+        metaDiv.textContent = 'Cleared UI. Server cleanup returned an unexpected response.';
+      }
+    } else {
+      metaDiv.textContent = 'Cleared UI. Server cleanup failed.';
+    }
+  } catch (e) {
+    metaDiv.textContent = 'Cleared UI. Server cleanup not reachable.';
+  }
+}
+
+document.getElementById('clearBtn').addEventListener('click', async function() {
+  await performClearActions();
+});
+
+document.getElementById('clearOpenQrBtn').addEventListener('click', async function() {
+  await performClearActions();
+  // Navigate in the same page/tab
+  window.location.href = 'http://localhost:8081/fileshare/index.html';
+});
+boardDiv.addEventListener('input', function(evt) {
+  let v = evt.target.value.replace(/[^1-9]/g,'');
+  evt.target.value = v;
+});
+
+// ----------- Camera/Upload Panel Logic -----------
+
+// 1. Open Camera (uses getUserMedia): displays video, enables capture
+openCameraBtn.addEventListener('click', async function() {
+  errorDiv.textContent = '';
+  imgPreview.style.display = 'none';
+  videoPreview.style.display = 'block';
+  captureBtn.style.display = '';
+  ocrBtn.style.display = 'none';
+  ocrSpinner.innerText = '';
+  if (cameraStream) {
+    videoPreview.srcObject = cameraStream;
+    return;
+  }
+  try {
+    cameraStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
+    videoPreview.srcObject = cameraStream;
+  } catch (err) {
+    errorDiv.textContent = "Failed to access camera.";
+    cameraStream = null;
+  }
+});
+
+// 2. Capture Button: Snap current video frame, show preview, enable OCR
+captureBtn.addEventListener('click', function() {
+  if (!videoPreview.srcObject) return;
+  const canvas = document.createElement('canvas');
+  canvas.width = videoPreview.videoWidth || 360;
+  canvas.height = videoPreview.videoHeight || 240;
+  canvas.getContext('2d').drawImage(videoPreview, 0, 0, canvas.width, canvas.height);
+  capturedImageData = canvas.toDataURL();
+  imgPreview.src = capturedImageData;
+  imgPreview.style.display = "";
+  videoPreview.style.display = "none";
+  ocrBtn.style.display = "";
+  ocrBtn.disabled = false;
+  if (cameraStream) {
+    videoPreview.srcObject.getTracks().forEach(track => track.stop());
+    cameraStream = null;
+  }
+});
+
+// 3. Upload Image - Use file input
+uploadBtn.addEventListener('click', function() {
+  imgInput.value = "";
+  imgInput.click();
+});
+imgInput.addEventListener('change', function(e) {
+  errorDiv.textContent = '';
+  let file = imgInput.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = function(evt) {
+    capturedImageData = evt.target.result;
+    imgPreview.src = capturedImageData;
+    imgPreview.style.display = "";
+    videoPreview.style.display = "none";
+    ocrBtn.style.display = "";
+    ocrBtn.disabled = false;
+    ocrSpinner.innerText = '';
+  };
+  reader.readAsDataURL(file);
+});
+
+ocrBtn.addEventListener('click', async function() {
+  if (!capturedImageData) return;
+  ocrBtn.disabled = true;
+  ocrSpinner.innerText = "Detecting grid...";
+  errorDiv.textContent = '';
+  cellCanvases = [];
+  ocrDigits = [];
+  ocrConfidences = [];
+
+  let retries = 0;
+  const maxRetries = 20; // 10 seconds max (500ms * 20)
+
+  function attemptSegmentation() {
+    console.log('Attempting segmentation, retry:', retries, 'cv ready:', !!window.cv, 'function ready:', typeof segmentSudokuGrid);
+    if (window.cv && cv.imread && typeof segmentSudokuGrid === 'function') {
+      // Create temporary img element for segmentation
+      const tempImg = new Image();
+      tempImg.src = capturedImageData;
+      tempImg.onload = () => {
+        try {
+          console.log('Image loaded, starting segmentSudokuGrid');
+          // Extract segmentation using OpenCV
+          segmentSudokuGrid(tempImg, function(cellArr, err) {
+            console.log('segmentSudokuGrid callback:', { cellArr: !!cellArr, err });
+            ocrSpinner.innerText = err ? "" : "Running OCR...";
+            if (err) {
+              errorDiv.textContent = err;
+              ocrBtn.disabled = false;
+              return;
+            }
+            if (!cellArr || cellArr.length !== 81) {
+              errorDiv.textContent = "Segmentation failed or did not detect full grid. Try another image.";
+              ocrBtn.disabled = false;
+              return;
+            }
+            // --- Show a preview of the warped/corrected grid after extraction ---
+            if (window.segPreview) {
+              segPreview.innerHTML = ""; // clear previous
+              if (cellArr && cellArr.length && cellArr[0]) {
+                // Synthesize a preview as before
+                const cellW = cellArr[0].width, cellH = cellArr[0].height;
+                const gridCnv = document.createElement('canvas');
+                gridCnv.width = cellW * 9; gridCnv.height = cellH * 9;
+                const ctx = gridCnv.getContext('2d');
+                for (let r = 0; r < 9; r++) {
+                  for (let c = 0; c < 9; c++) {
+                    ctx.drawImage(cellArr[r*9 + c], c*cellW, r*cellH, cellW, cellH);
+                  }
+                }
+                gridCnv.style.border = "2px solid #99c";
+                gridCnv.title = "Extracted Sudoku Grid Preview";
+                segPreview.appendChild(gridCnv);
+                const caption = document.createElement("div");
+                caption.style.fontSize = "0.98em"; caption.style.marginTop = "2px";
+                caption.textContent = "Extracted Grid Preview (click Extract Grid to update)";
+                segPreview.appendChild(caption);
+              }
+            }
+            // --- Show a cell-by-cell debug grid for all processed cells ---
+            if (window.cellDebugGrid) {
+              cellDebugGrid.innerHTML = '';
+              if (cellArr && cellArr.length === 81) {
+                const table = document.createElement('table');
+                table.style.borderCollapse = 'collapse';
+                for (let r = 0; r < 9; r++) {
+                  const tr = document.createElement('tr');
+                  for (let c = 0; c < 9; c++) {
+                    const td = document.createElement('td');
+                    td.style.border = '1px solid #ccc';
+                    td.style.padding = '0';
+                    td.style.background = '#fff';
+                    td.title = `Cell [${r},${c}]`;
+                    const cnv = cellArr[r * 9 + c];
+                    cnv.style.width = '32px'; cnv.style.height = '32px'; cnv.style.display = 'block';
+                    td.appendChild(cnv.cloneNode(true)); // Use a cloned node to not disturb main arr
+                    tr.appendChild(td);
+                  }
+                  table.appendChild(tr);
+                }
+                cellDebugGrid.appendChild(table);
+                const lbl = document.createElement('div');
+                lbl.style.fontSize = '0.93em'; lbl.style.color = '#222'; lbl.style.marginTop = '2px';
+                lbl.textContent = "Individual Preprocessed Cells (click Extract Grid to update)";
+                cellDebugGrid.appendChild(lbl);
+              }
+            }
+            cellCanvases = cellArr;
+            runOcr();
+          });
+        } catch (criticalSegErr) {
+          errorDiv.textContent = "OpenCV Fatal Error: " + (criticalSegErr && criticalSegErr.message ? criticalSegErr.message : String(criticalSegErr));
+          ocrBtn.disabled = false;
+        }
+      };
+      tempImg.onerror = () => {
+        errorDiv.textContent = "Failed to load image for processing.";
+        ocrBtn.disabled = false;
+      };
+    } else if (retries < maxRetries) {
+      retries++;
+      // Retry after delay
+      setTimeout(attemptSegmentation, 500);
+    } else {
+      errorDiv.textContent = "OpenCV failed to load after retries. Refresh the page and try again.";
+      ocrSpinner.innerText = "";
+      ocrBtn.disabled = false;
+    }
+  }
+  attemptSegmentation();
+
+  // Timeout safeguard for entire process
+  setTimeout(() => {
+    if (ocrSpinner.innerText === "Detecting grid..." || ocrSpinner.innerText.startsWith("OCR: Processing cell")) {
+      errorDiv.textContent = "Timeout: Processing took too long. Refresh page and try again.";
+      ocrSpinner.innerText = "";
+      ocrBtn.disabled = false;
+    }
+  }, 90000); // 90s timeout for full OCR
+});
+
+// OCR processing (adapted from sudoku-ocr-ui.html)
+    // ===== Template-matching helpers (font-based) to complement Tesseract =====
+    // Convert a canvas to a binary mask (black ink = 1) at fixed size
+    function canvasToBinaryMask(cnv, size = 128) {
+      const tmp = document.createElement('canvas');
+      tmp.width = size; tmp.height = size;
+      const ctx = tmp.getContext('2d');
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(0, 0, size, size);
+      ctx.drawImage(cnv, 0, 0, size, size);
+      const img = ctx.getImageData(0, 0, size, size).data;
+      const mask = new Uint8Array(size * size);
+      let count = 0;
+      for (let i = 0, j = 0; i < img.length; i += 4, j++) {
+        const v = (img[i] + img[i + 1] + img[i + 2]) / 3;
+        if (v < 128) { mask[j] = 1; count++; }
+      }
+      return { mask, count, size };
+    }
+    // Build and cache simple font templates for digits 1..9
+    function buildOcrTemplates(size = 128) {
+      if (window.__OCR_TEMPLATES && window.__OCR_TEMPLATES.size === size) return window.__OCR_TEMPLATES;
+      const fonts = [
+        `900 ${Math.floor(size * 0.78)}px Arial`,
+        `bold ${Math.floor(size * 0.78)}px Helvetica`,
+        `bold ${Math.floor(size * 0.78)}px Verdana`,
+        `900 ${Math.floor(size * 0.78)}px "Arial Black"`,
+        `700 ${Math.floor(size * 0.78)}px Impact`
+      ];
+      const list = [];
+      for (let d = 1; d <= 9; d++) {
+        for (const font of fonts) {
+          const cnv = document.createElement('canvas');
+          cnv.width = size; cnv.height = size;
+          const ctx = cnv.getContext('2d');
+          ctx.fillStyle = '#fff';
+          ctx.fillRect(0, 0, size, size);
+          ctx.fillStyle = '#000';
+          ctx.font = font;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(String(d), size / 2, Math.round(size * 0.54));
+          const m = canvasToBinaryMask(cnv, size);
+          list.push({ digit: d, mask: m.mask, count: m.count, size });
+        }
+      }
+      window.__OCR_TEMPLATES = { list, size };
+      return window.__OCR_TEMPLATES;
+    }
+    function scoreIoU(maskA, countA, maskB, countB) {
+      let inter = 0;
+      for (let i = 0; i < maskA.length; i++) if (maskA[i] & maskB[i]) inter++;
+      const union = countA + countB - inter;
+      return union ? inter / union : 0;
+    }
+    function classifyByTemplates(cnv) {
+      const size = 128;
+      const src = canvasToBinaryMask(cnv, size);
+      const { list } = buildOcrTemplates(size);
+      let bestDigit = 0, bestScore = 0;
+      for (const t of list) {
+        const s = scoreIoU(src.mask, src.count, t.mask, t.count);
+        if (s > bestScore) { bestScore = s; bestDigit = t.digit; }
+      }
+      return { digit: bestDigit, conf: Math.round(bestScore * 100) };
+    }
+    async function recognizeDigitEnsemble(canvas, baseCfg) {
+      const tess = await recognizeDigitWithVoting(canvas, baseCfg);
+      const templ = classifyByTemplates(canvas);
+      const votes = new Map();
+      if (tess.digit) votes.set(tess.digit, (votes.get(tess.digit) || 0) + (tess.conf || 0));
+      if (templ.digit) votes.set(templ.digit, (votes.get(templ.digit) || 0) + (templ.conf * 0.9));
+      let finalDigit = 0, finalScore = -1;
+      for (const [d, s] of votes.entries()) if (s > finalScore) { finalScore = s; finalDigit = d; }
+      let finalConf = Math.round(Math.max(tess.conf || 0, templ.conf || 0));
+      if (!tess.digit || (tess.conf || 0) < 65) {
+        if (templ.conf > finalConf) { finalDigit = templ.digit; finalConf = templ.conf; }
+      }
+      return { digit: finalDigit, conf: finalConf };
+    }
+
+async function runOcr() {
+  ocrDigits = new Array(81).fill(0);
+  ocrConfidences = new Array(81).fill(0);
+  ocrSpinner.innerText = "OCR processing cells...";
+
+  // Heuristic: use preprocessing ink metric if available, otherwise sample pixels
+  function hasInk(cnv) {
+    const inkAttr = cnv.dataset && cnv.dataset.ink ? parseInt(cnv.dataset.ink, 10) : NaN;
+    if (!Number.isNaN(inkAttr)) {
+      return inkAttr > 15;
+    }
+    const ctx = cnv.getContext("2d");
+    const img = ctx.getImageData(0, 0, cnv.width, cnv.height).data;
+    let dark = 0, total = 0;
+    const step = 4 * 4;
+    for (let i = 0; i < img.length; i += step) {
+      const r = img[i], g = img[i + 1], b = img[i + 2];
+      if ((r + g + b) < 700) dark++;
+      total++;
+    }
+    return (dark / Math.max(1, total)) > 0.003;
+  }
+
+  function invertCanvas(src) {
+    const cnv = document.createElement("canvas");
+    cnv.width = src.width; cnv.height = src.height;
+    const sctx = src.getContext("2d");
+    const dctx = cnv.getContext("2d");
+    dctx.drawImage(src, 0, 0);
+    const im = dctx.getImageData(0, 0, cnv.width, cnv.height);
+    const a = im.data;
+    for (let i = 0; i < a.length; i += 4) {
+      a[i] = 255 - a[i];
+      a[i + 1] = 255 - a[i + 1];
+      a[i + 2] = 255 - a[i + 2];
+    }
+    dctx.putImageData(im, 0, 0);
+    return cnv;
+  }
+
+  // Helper: create canvas from a data URL
+  function dataUrlToCanvas(url) {
+    return new Promise(resolve => {
+      const img = new Image();
+      img.onload = function() {
+        const cnv = document.createElement('canvas');
+        cnv.width = img.width; cnv.height = img.height;
+        cnv.getContext('2d').drawImage(img, 0, 0);
+        resolve(cnv);
+      };
+      img.src = url;
+    });
+  }
+
+  // Helper: invert a canvas (returns a new canvas)
+  function invertCanvasHelper(src) {
+    const cnv = document.createElement('canvas');
+    cnv.width = src.width; cnv.height = src.height;
+    const ctx = cnv.getContext('2d');
+    ctx.drawImage(src, 0, 0);
+    const im = ctx.getImageData(0, 0, cnv.width, cnv.height);
+    const a = im.data;
+    for (let i = 0; i < a.length; i += 4) {
+      a[i] = 255 - a[i];
+      a[i + 1] = 255 - a[i + 1];
+      a[i + 2] = 255 - a[i + 2];
+    }
+    ctx.putImageData(im, 0, 0);
+    return cnv;
+  }
+
+  // Helper: run one Tesseract pass with whitelist 1-9 and a PSM
+  async function recognizeDigitOnce(canvas, cfg, psm) {
+    const res = await Tesseract.recognize(canvas, "eng", { ...cfg, tessedit_pageseg_mode: String(psm) });
+    const text = (res.data.text || "").replace(/[^1-9]/g, "");
+    const conf = res.data.confidence || 0;
+    return { digit: text ? parseInt(text[0], 10) : 0, conf };
+  }
+
+  // Helper: multi-variant voting using base/slim/thick and their inverted forms
+  async function recognizeDigitWithVoting(canvas, baseCfg) {
+    const sources = [canvas];
+    if (canvas.dataset) {
+      if (canvas.dataset.variantBase) sources.push(await dataUrlToCanvas(canvas.dataset.variantBase));
+      if (canvas.dataset.variantSlim) sources.push(await dataUrlToCanvas(canvas.dataset.variantSlim));
+      if (canvas.dataset.variantThick) sources.push(await dataUrlToCanvas(canvas.dataset.variantThick));
+    }
+    // Add inverted versions
+    const inverted = sources.map(c => invertCanvasHelper(c));
+    sources.push(...inverted);
+
+    const votes = new Map(); // digit -> weighted score
+    let bestSingle = { digit: 0, conf: 0 };
+
+      for (const src of sources) {
+        let r = await recognizeDigitOnce(src, baseCfg, 10);
+        if (r.conf < 70) {
+          const r2 = await recognizeDigitOnce(src, baseCfg, 7);
+          if (r2.conf >= r.conf) r = r2;
+          if (r.conf < 70) {
+            const r3 = await recognizeDigitOnce(src, baseCfg, 8);
+            if (r3.conf >= r.conf) r = r3;
+          }
+        }
+        if (r.digit >= 1 && r.digit <= 9) {
+          votes.set(r.digit, (votes.get(r.digit) || 0) + (r.conf || 0));
+          if (r.conf > bestSingle.conf) bestSingle = r;
+        }
+      }
+
+    // Winner by total confidence weight; fallback to best single read
+    let bestDigit = bestSingle.digit;
+    let bestScore = bestSingle.conf;
+    for (const [d, score] of votes.entries()) {
+      if (score > bestScore) { bestScore = score; bestDigit = d; }
+    }
+    return { digit: bestDigit || 0, conf: Math.round(bestScore) || bestSingle.conf || 0 };
+  }
+
+  const baseCfg = {
+    tessedit_char_whitelist: "123456789",
+    user_defined_dpi: "300",
+    load_system_dawg: "0",
+    load_freq_dawg: "0",
+    classify_bln_numeric_mode: "1",
+    segment_penalty_garbage: "1",
+    segment_penalty_dict_nonword: "1"
+  };
+
+  const BATCH_SIZE = 20; // Process 20 cells per batch
+  const CONCURRENT_BATCHES = 8; // 8 concurrent Tesseract calls to speed up
+
+  for (let batchStart = 0; batchStart < 81; batchStart += BATCH_SIZE) {
+    const batchEnd = Math.min(batchStart + BATCH_SIZE, 81);
+    const batchPromises = [];
+
+    for (let b = 0; b < CONCURRENT_BATCHES; b++) {
+      const i = batchStart + b;
+      if (i >= 81) break;
+      const canvas = cellCanvases[i];
+      batchPromises.push(
+        (async (idx) => {
+          if (!hasInk(canvas)) {
+            ocrDigits[idx] = 0;
+            ocrConfidences[idx] = 0;
+            return;
+          }
+          try {
+            const r = await recognizeDigitEnsemble(canvas, baseCfg);
+            ocrDigits[idx] = r.digit || 0;
+            ocrConfidences[idx] = r.conf || 0;
+          } catch (e) {
+            console.error('OCR error for cell', idx, ':', e);
+            ocrDigits[idx] = 0;
+            ocrConfidences[idx] = 0;
+          }
+        })(i)
+      );
+    }
+
+    await Promise.allSettled(batchPromises);
+    ocrSpinner.innerText = `OCR: Processing batch ${Math.floor(batchStart / BATCH_SIZE) + 1}/${Math.ceil(81 / BATCH_SIZE)}...`;
+    await new Promise(resolve => setTimeout(resolve, 50)); // Brief pause between batches
+  }
+  ocrSpinner.innerText = "OCR complete!";
+
+  // Populate the sudoku board
+  for (let r = 0; r < 9; r++) {
+    for (let c = 0; c < 9; c++) {
+      const idx = r * 9 + c;
+      cells[idx].value = ocrDigits[idx] ? ocrDigits[idx] : "";
+      if (ocrDigits[idx] && ocrConfidences[idx] < 65) {
+        cells[idx].style.backgroundColor = "#ffe7e7"; // Low conf highlight
+      }
+    }
+  }
+
+  // Summary in meta
+  const filled = ocrDigits.filter(d => d > 0).length;
+  const avgConf = ocrDigits.reduce((sum, d, i) => sum + (d > 0 ? ocrConfidences[i] : 0), 0) / Math.max(1, filled);
+  const lowConf = ocrDigits.filter((d, i) => d > 0 && ocrConfidences[i] < 65).length;
+  metaDiv.innerHTML = `OCR complete: <strong>${filled}/81</strong> filled | Avg conf: <strong>${Math.round(avgConf)}%</strong> | Low conf: <strong>${lowConf}</strong>. Edit if needed, then Solve.`;
+
+  ocrSpinner.innerText = "Done!";
+  setTimeout(() => ocrSpinner.innerText = '', 2000);
+  ocrBtn.disabled = false;
+}
+
+
+  // --- OCR integration prompt (fileshare) ---
+  (function () {
+    function setBoardFromArray(grid) {
+      if (!Array.isArray(grid) || grid.length !== 9) return false;
+      for (let r = 0; r < 9; r++) {
+        if (!Array.isArray(grid[r]) || grid[r].length !== 9) return false;
+      }
+      for (let r = 0; r < 9; r++) {
+        for (let c = 0; c < 9; c++) {
+          const v = Number(grid[r][c]) || 0;
+          cells[r * 9 + c].value = v ? String(v) : '';
+        }
+      }
+      return true;
+    }
+
+    function highlightSolveCta() {
+      const btn = document.getElementById('solveBtn');
+      if (!btn) return;
+      try {
+        btn.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      } catch (_) {}
+      const prevShadow = btn.style.boxShadow;
+      const prevBg = btn.style.backgroundColor;
+      btn.style.boxShadow = '0 0 0 4px #ffeb3b, 0 0 12px #ff9800';
+      btn.style.backgroundColor = '#ffcc00';
+      setTimeout(() => {
+        btn.style.boxShadow = prevShadow || '';
+        btn.style.backgroundColor = prevBg || '';
+      }, 3000);
+      btn.focus && btn.focus();
+    }
+
+    async function tryLoadOcrGrid() {
+      try {
+        const params = new URLSearchParams(location.search);
+        const id = params.get('uploadId');
+        const url = id ? `/fileshare/ocr/${encodeURIComponent(id)}` : '/fileshare/ocr/latest';
+        const resp = await fetch(url, { cache: 'no-store' });
+        if (!resp.ok) return;
+        const data = await resp.json();
+        if (!data) return;
+        if (!data.grid) {
+          const id = data.uploadId;
+          const imgUrl = (data && data.imageUrl) ? data.imageUrl : (id ? `/fileshare/image/${encodeURIComponent(id)}` : null);
+          metaDiv.textContent = 'Received upload' + (id ? ` (${id})` : '') + (imgUrl ? '; running client OCR locally…' : '');
+          if (imgUrl) {
+            const ok = await runClientOcrFromUrl(imgUrl);
+            if (ok) {
+              metaDiv.textContent = 'Image OCR complete' + (id ? ` (${id})` : '') + '. Review and press Solve.';
+              highlightSolveCta();
+            } else {
+              metaDiv.textContent = 'Could not OCR image automatically. You can try Scan With Camera or Upload Image.';
+            }
+          }
+          return;
+        }
+
+        function countFilled(g) {
+          let n = 0;
+          for (let r = 0; r < 9; r++) {
+            for (let c = 0; c < 9; c++) {
+              if (Number(g[r][c]) > 0) n++;
+            }
+          }
+          return n;
+        }
+
+        async function runClientOcrFromUrl(imgUrl) {
+          try {
+            if (!imgUrl) return false;
+            capturedImageData = imgUrl; // use same pipeline as manual upload
+            ocrSpinner.innerText = "Detecting grid (client)…";
+
+            let retries = 0;
+            const maxRetries = 20;
+            await new Promise((resolve, reject) => {
+              function attempt() {
+                if (window.cv && typeof segmentSudokuGrid === 'function') {
+                  const tempImg = new Image();
+                  tempImg.crossOrigin = 'anonymous';
+                  tempImg.src = imgUrl;
+                  tempImg.onload = () => {
+                    try {
+                      segmentSudokuGrid(tempImg, function (cellArr, err) {
+                        if (err || !cellArr || cellArr.length !== 81) {
+                          reject(new Error(err || 'Segmentation failed'));
+                          return;
+                        }
+                        // Preview the warped grid
+                        if (window.segPreview && cellArr && cellArr[0]) {
+                          segPreview.innerHTML = "";
+                          const cellW = cellArr[0].width, cellH = cellArr[0].height;
+                          const gridCnv = document.createElement('canvas');
+                          gridCnv.width = cellW * 9; gridCnv.height = cellH * 9;
+                          const ctx = gridCnv.getContext('2d');
+                          for (let r = 0; r < 9; r++) {
+                            for (let c = 0; c < 9; c++) {
+                              ctx.drawImage(cellArr[r * 9 + c], c * cellW, r * cellH, cellW, cellH);
+                            }
+                          }
+                          gridCnv.style.border = "2px solid #99c";
+                          gridCnv.title = "Extracted Sudoku Grid Preview";
+                          segPreview.appendChild(gridCnv);
+                        }
+                        cellCanvases = cellArr;
+                        runOcr().then(() => resolve(true)).catch(reject);
+                      });
+                    } catch (e) { reject(e); }
+                  };
+                  tempImg.onerror = () => reject(new Error('Failed to load uploaded image'));
+                } else if (retries++ < maxRetries) {
+                  setTimeout(attempt, 500);
+                } else {
+                  reject(new Error('OpenCV not ready'));
+                }
+              }
+              attempt();
+            });
+
+            ocrSpinner.innerText = "";
+            return true;
+          } catch (e) {
+            ocrSpinner.innerText = "";
+            return false;
+          }
+        }
+
+        const filled = countFilled(data.grid);
+        if (filled >= 10) {
+          // Server OCR is good enough, use it directly
+          if (setBoardFromArray(data.grid)) {
+            metaDiv.textContent = 'Loaded OCR grid' + (data.uploadId ? ` (${data.uploadId})` : '') + '. Review and press Solve.';
+            highlightSolveCta();
+          }
+        } else {
+          // Fallback to client-side OCR using the uploaded image
+          const imgUrl = (data && data.imageUrl)
+            ? data.imageUrl
+            : (id ? `/fileshare/image/${encodeURIComponent(id)}` : null);
+          metaDiv.textContent = 'Server OCR returned few digits; running client OCR locally…';
+          const ok = await runClientOcrFromUrl(imgUrl);
+          if (ok) {
+            metaDiv.textContent = 'Image OCR complete' + (data && data.uploadId ? ` (${data.uploadId})` : '') + '. Review and press Solve.';
+            highlightSolveCta();
+          } else {
+            metaDiv.textContent = 'Could not OCR image automatically. You can try Scan With Camera or Upload Image.';
+          }
+        }
+      } catch (e) {
+        // no-op
+      }
+    }
+
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', tryLoadOcrGrid);
+    } else {
+      tryLoadOcrGrid();
+    }
+  })();
+</script>
 </body>
 </html>

@@ -51,31 +51,58 @@
         <dependency>
             <groupId>junit</groupId>
             <artifactId>junit</artifactId>
-            <version>4.13.2</version>
             <scope>test</scope>
         </dependency>
-    </dependencies>
+    <!-- OpenCV: use Bytedeco platform for full macOS/ARM support -->
+    <dependency>
+        <groupId>org.bytedeco</groupId>
+        <artifactId>opencv-platform</artifactId>
+        <version>4.11.0-1.5.12</version>
+    </dependency>
+    <dependency>
+        <groupId>org.bytedeco</groupId>
+        <artifactId>javacv-platform</artifactId>
+        <version>1.5.12</version>
+    </dependency>
+    <!-- Bytedeco tesseract-platform for OCR (JNI native, cross-platform) -->
+    <dependency>
+        <groupId>org.bytedeco</groupId>
+        <artifactId>tesseract-platform</artifactId>
+        <version>5.5.1-1.5.12</version>
+    </dependency>
+    <!-- ZXing for QR code generation -->
+    <dependency>
+        <groupId>com.google.zxing</groupId>
+        <artifactId>core</artifactId>
+        <version>3.5.3</version>
+    </dependency>
+    <dependency>
+        <groupId>com.google.zxing</groupId>
+        <artifactId>javase</artifactId>
+        <version>3.5.3</version>
+    </dependency>
+</dependencies>
 
-    <build>
-        <plugins>
-            <plugin>
-                <groupId>org.springframework.boot</groupId>
-                <artifactId>spring-boot-maven-plugin</artifactId>
-            </plugin>
-            <plugin>
-                <groupId>org.apache.maven.plugins</groupId>
-                <artifactId>maven-surefire-plugin</artifactId>
-                <version>2.22.2</version>
-                <configuration>
-                    <includes>
-                        <include>**/*Test.java</include>
-                        <include>**/*Tests.java</include>
-                        <include>**/DetectTest.java</include>
-                    </includes>
-                    <testSourceDirectory>src/test/java</testSourceDirectory>
-                    <suiteXmlFiles/>
-                </configuration>
-            </plugin>
-        </plugins>
-    </build>
+<build>
+    <plugins>
+        <plugin>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-maven-plugin</artifactId>
+        </plugin>
+        <plugin>
+            <groupId>org.apache.maven.plugins</groupId>
+            <artifactId>maven-surefire-plugin</artifactId>
+            <version>2.22.2</version>
+            <configuration>
+                <includes>
+                    <include>**/*Test.java</include>
+                    <include>**/*Tests.java</include>
+                    <include>**/DetectTest.java</include>
+                </includes>
+                <testSourceDirectory>src/test/java</testSourceDirectory>
+                <suiteXmlFiles/>
+            </configuration>
+        </plugin>
+    </plugins>
+</build>
 </project>

@@ -1,25 +1,38 @@
+<!--
+  Inline-documented HTML/JS for: Sudoku OCR Extraction Demo UI
+  This file demonstrates end-to-end image upload/capture, sudoku grid segmentation, OCR, and auto-fill of a board.
+
+  🟢 Each major section (HTML/JS) is described clearly for easy onboarding and maintenance.
+-->
+
 <!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
   <title>Sudoku Image OCR Extraction Demo</title>
+  <!-- Tesseract.js: For in-browser OCR of images/cell canvases. -->
   <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.0.0/dist/tesseract.min.js"></script>
+  <!-- OpenCV.js: For grid detection, perspective correction, cell segmentation. -->
   <script async src="https://docs.opencv.org/3.4.0/opencv.js"></script>
   <script src="opencv-grid.js"></script>
   <style>
+    /* ==== Layout and Visual Styles ==== */
     body { font-family: Arial, sans-serif; background: #f7faff; color: #222; text-align: center;}
     h2 { margin-top: 18px;}
     .upload-dropzone {
-      margin: 0 auto 16px auto; width: 320px; height: 56px; 
-      border: 2.5px dashed #3c70bd; border-radius: 7px; display: flex;
-      align-items: center; justify-content: center;
-      background: #eef6fc; color: #447;
-      font-size: 1.13em; cursor: pointer;
+      /* Drag/drop area for image file */
+      margin: 0 auto 16px auto; width: 320px; height: 56px;
+      border: 2.5px dashed #3c70bd; border-radius: 7px;
+      display: flex; align-items: center; justify-content: center;
+      background: #eef6fc; color: #447; font-size: 1.13em; cursor: pointer;
     }
     #uploadBtn, #processBtn { font-size: 1em; padding: 6px 22px; margin: 6px 7px 14px 7px;}
     #imgPreview { margin: 11px auto; display: block; border-radius: 5px; max-width: 324px; max-height: 240px; box-shadow: 0 2px 8px #b1cfe971;}
     #spinner, #ocrProgMsg { color: #107b14; font-size: 1.07em; margin-top: 6px;}
-    #segGrid { display: grid; grid-template-columns: repeat(9, 28px); grid-template-rows: repeat(9, 28px); margin: 18px auto 8px auto; width: 260px;} 
+    #segGrid { display: grid; grid-template-columns: repeat(9, 28px); grid-template-rows: repeat(9, 28px); margin: 18px auto 8px auto; width: 260px;}
+    /* Added: parallel 9x9 grid to display OCR values under segmented cells (non-invasive) */
+    #segValsGrid { display: grid; grid-template-columns: repeat(9, 28px); grid-template-rows: repeat(9, 18px); margin: 4px auto 8px auto; width: 260px;}
+    .segValCell { width: 26px; height: 16px; display: flex; align-items: center; justify-content: center; font-weight: bold; font-size: 13px; color: #ab1555; }
     .segCell { border: 1.5px solid #d5e0fa; width: 26px; height: 26px; background: #fff; }
     #mainGrid { display: grid; grid-template-columns: repeat(9, 32px); grid-template-rows: repeat(9, 32px); margin: 10px auto 0 auto; width: 292px;}
     .mainCell { border: 1px solid #bbc5de; width: 30px; height: 30px; background: #fafdff;}
@@ -37,143 +50,532 @@
 </head>
 <body>
   <h2>Sudoku: Image-based Extract Grid (OCR)</h2>
+  <!-- ==== Image Upload / Drag-and-Drop Area ==== -->
   <label for="fileElem" class="upload-dropzone" id="dropZone">
     Drag & drop image or <button id="uploadBtn" type="button">Browse</button>
     <input type="file" id="fileElem" accept="image/*" style="display:none;">
   </label>
+
+  <!-- Image preview -->
   <img id="imgPreview"/>
-  <button id="processBtn" disabled>Process Image</button>
+
+  <!-- Button to start segmentation and OCR after image is previewed -->
+  <button id="processBtn" disabled><!-- "Process Image" -->Process Image</button>
   <div id="spinner"></div>
   <div id="error"></div>
+
+  <!-- Segmented Sudoku grid: cell canvases visualized after OpenCV.js -->
   <div id="segGrid"></div>
+  <!-- Debug: OCR values mapped 1:1 with segGrid cells (added without altering existing flow) -->
+  <div id="segValsGrid"></div>
+
+  <!-- Debug toggle and variant selector -->
+  <div id="debugControls" style="margin: 10px auto; display: none;">
+    <label><input type="checkbox" id="debugPreproc"> Debug: Show preprocessing stages</label>
+    <div style="margin-top: 5px;">
+      Variant: 
+      <label><input type="radio" name="debugVariant" value="maskWhite" checked> MaskWhite</label>
+      <label><input type="radio" name="debugVariant" value="adaptive"> Adaptive</label>
+      <label><input type="radio" name="debugVariant" value="closed"> Closed</label>
+      <label><input type="radio" name="debugVariant" value="predilate"> PreDilate</label>
+      <label><input type="radio" name="debugVariant" value="final"> Final</label>
+    </div>
+  </div>
+
+  <!-- Debug preprocessing grid (32x32 per cell, 9x9) -->
+  <div id="segDebugGrid" style="display: none; grid-template-columns: repeat(9, 32px); grid-template-rows: repeat(9, 32px); margin: 10px auto; width: 288px; border: 1px solid #ccc;"></div>
+
+  <!-- Progress bar and message for per-cell OCR -->
   <progress id="ocrProgress" max="81" value="0" style="display:none;"></progress>
   <div id="ocrProgMsg"></div>
+
+  <!-- Main 9x9 entry grid populated by OCR output (editable) -->
   <div id="mainGrid"></div>
   <div id="meta"></div>
+  <!-- "Solve" button shown after OCR completes -->
   <button id="solveBtn" style="display:none;">Solve</button>
-  <script>
-    let imgPreview = document.getElementById('imgPreview');
-    let fileElem = document.getElementById('fileElem');
-    let processBtn = document.getElementById('processBtn');
-    let spinner = document.getElementById('spinner');
-    let errorDiv = document.getElementById('error');
-    let segGridDiv = document.getElementById('segGrid');
-    let mainGridDiv = document.getElementById('mainGrid');
-    let ocrProgress = document.getElementById('ocrProgress');
-    let ocrProgMsg = document.getElementById('ocrProgMsg');
-    let metaDiv = document.getElementById('meta');
-    let solveBtn = document.getElementById('solveBtn');
 
-    let cellCanvases = [], ocrDigits = [], ocrConfidences = [];
-    
-    // UI: file/dnd
-    document.getElementById('uploadBtn').onclick = () => fileElem.click();
-    fileElem.onchange = (e) => {
-      errorDiv.textContent = '';
-      let file = fileElem.files[0]; if (!file) return;
-      let reader = new FileReader();
-      reader.onload = function(evt) {
-        imgPreview.src = evt.target.result;
-        imgPreview.style.display = "block";
-        processBtn.disabled = false;
-        segGridDiv.innerHTML = '';
-        mainGridDiv.innerHTML = '';
-        ocrProgress.style.display = "none";
-        metaDiv.textContent = '';
-      };
-      reader.readAsDataURL(file);
-    };
+<script>
+/**
+ * JS Inline documentation: each block's purpose is described,
+ * with function-level comments. Copy as a reference for future maintenance.
+ */
+let imgPreview = document.getElementById('imgPreview');
+let fileElem = document.getElementById('fileElem');
+let processBtn = document.getElementById('processBtn');
+let spinner = document.getElementById('spinner');
+let errorDiv = document.getElementById('error');
+let segGridDiv = document.getElementById('segGrid');
+let mainGridDiv = document.getElementById('mainGrid');
+let ocrProgress = document.getElementById('ocrProgress');
+let ocrProgMsg = document.getElementById('ocrProgMsg');
+let metaDiv = document.getElementById('meta');
+let solveBtn = document.getElementById('solveBtn');
 
-    // Drag and drop support
-    let dropZone = document.getElementById('dropZone');
-    dropZone.ondragover = e => { e.preventDefault(); dropZone.style.background = "#e9f9ff"; };
-    dropZone.ondragleave = e => { e.preventDefault(); dropZone.style.background = ""; };
-    dropZone.ondrop = function(e) {
-      e.preventDefault();
-      dropZone.style.background = "";
-      fileElem.files = e.dataTransfer.files;
-      fileElem.onchange();
-    };
+let cellCanvases = [], ocrDigits = [], ocrConfidences = [];
 
-    // Step 2: Grid segmentation
-    processBtn.onclick = () => {
-      errorDiv.textContent = '';
-      segGridDiv.innerHTML = '';
-      mainGridDiv.innerHTML = '';
-      metaDiv.textContent = '';
-      ocrProgress.value = 0; ocrProgress.style.display = "none";
-      ocrProgMsg.innerText = '';
-      spinner.innerText = "Detecting grid...";
-      cellCanvases = []; ocrDigits = []; ocrConfidences = [];
-      window.cv && cv.imread ? extractSegmentation() : setTimeout(extractSegmentation, 400);
-    };
-    function extractSegmentation() {
-      segmentSudokuGrid(imgPreview, function(cellArr, err) {
-        spinner.innerText = "";
-        if (err) { errorDiv.textContent = err; processBtn.disabled = false; return; }
-        if (!cellArr || cellArr.length !== 81) {
-          errorDiv.textContent = "Segmentation failed or did not detect full grid;\nTry another image or retake.";
+// ==== Step 1: Image Upload/Dropzone Logic ====
+document.getElementById('uploadBtn').onclick = () => fileElem.click();
+fileElem.onchange = (e) => {
+  errorDiv.textContent = '';
+  let file = fileElem.files[0]; if (!file) return;
+  let reader = new FileReader();
+  reader.onload = function(evt) {
+    imgPreview.src = evt.target.result;
+    imgPreview.style.display = "block";
+    processBtn.disabled = false;
+    segGridDiv.innerHTML = '';
+    mainGridDiv.innerHTML = '';
+    ocrProgress.style.display = "none";
+    metaDiv.textContent = '';
+  };
+  reader.readAsDataURL(file);
+};
+// Drag & drop support, for users who want to drop image
+let dropZone = document.getElementById('dropZone');
+dropZone.ondragover = e => { e.preventDefault(); dropZone.style.background = "#e9f9ff"; };
+dropZone.ondragleave = e => { e.preventDefault(); dropZone.style.background = ""; };
+dropZone.ondrop = function(e) {
+  e.preventDefault();
+  dropZone.style.background = "";
+  fileElem.files = e.dataTransfer.files;
+  fileElem.onchange();
+};
+
+// ==== Step 2: Grid Segmentation ====
+processBtn.onclick = () => {
+  errorDiv.textContent = '';
+  segGridDiv.innerHTML = '';
+  mainGridDiv.innerHTML = '';
+  metaDiv.textContent = '';
+  ocrProgress.value = 0; ocrProgress.style.display = "none";
+  ocrProgMsg.innerText = '';
+  spinner.innerText = "Detecting grid...";
+  cellCanvases = []; ocrDigits = []; ocrConfidences = [];
+  // Lazy-load OpenCV; give browsers time to parse
+  window.cv && cv.imread ? extractSegmentation() : setTimeout(extractSegmentation, 400);
+};
+function extractSegmentation() {
+  // Call our JS OpenCV+contour pipeline (see opencv-grid.js for details)
+  segmentSudokuGrid(imgPreview, function(cellArr, err) {
+    spinner.innerText = "";
+    if (err) { errorDiv.textContent = err; processBtn.disabled = false; return; }
+    if (!cellArr || cellArr.length !== 81) {
+      errorDiv.textContent = "Segmentation failed or did not detect full grid;\nTry another image or retake.";
+      return;
+    }
+    // Preview all 81 segmented cells (9x9 grid)
+    cellCanvases = cellArr;
+    segGridDiv.innerHTML = '';
+    cellCanvases.forEach((cnv, idx) => {
+      cnv.className = "segCell"; cnv.title = "Cell " + (idx + 1);
+      segGridDiv.appendChild(cnv);
+    });
+    // Added: Prepare parallel grid of 81 placeholders for OCR values
+    (function initSegValsGrid(){
+      const segValsGrid = document.getElementById('segValsGrid');
+      if (!segValsGrid) return;
+      segValsGrid.innerHTML = '';
+      for (let i = 0; i < 81; i++) {
+        const s = document.createElement('div');
+        s.className = 'segValCell';
+        s.textContent = ''; // will fill after OCR
+        segValsGrid.appendChild(s);
+      }
+    })();
+
+    // Debug controls and grid setup
+    (function initDebug(){
+      const debugCtrls = document.getElementById('debugControls');
+      const debugGrid = document.getElementById('segDebugGrid');
+      const debugToggle = document.getElementById('debugPreproc');
+      const variantRadios = document.querySelectorAll('input[name="debugVariant"]');
+
+      debugCtrls.style.display = 'block';
+
+      function renderDebugGrid() {
+        if (!debugToggle.checked) {
+          debugGrid.style.display = 'none';
           return;
         }
-        cellCanvases = cellArr;
-        segGridDiv.innerHTML = '';
+
+        const variant = document.querySelector('input[name="debugVariant"]:checked').value;
+        debugGrid.innerHTML = '';
+        debugGrid.style.display = 'grid';
+
         cellCanvases.forEach((cnv, idx) => {
-          cnv.className = "segCell"; cnv.title = "Cell " + (idx + 1);
-          segGridDiv.appendChild(cnv);
+          const stageUrl = cnv.dataset[`debug${variant.charAt(0).toUpperCase() + variant.slice(1)}`];
+          if (stageUrl) {
+            const img = document.createElement('img');
+            img.src = stageUrl;
+            img.style.width = '32px';
+            img.style.height = '32px';
+            img.style.border = '1px solid #eee';
+            img.title = `Cell ${idx + 1} - ${variant}`;
+            debugGrid.appendChild(img);
+          } else {
+            const placeholder = document.createElement('div');
+            placeholder.style.width = '32px';
+            placeholder.style.height = '32px';
+            placeholder.style.background = '#f0f0f0';
+            placeholder.style.border = '1px solid #ccc';
+            placeholder.textContent = '?';
+            debugGrid.appendChild(placeholder);
+          }
         });
-        runOcr();
-      });
+      }
+
+      debugToggle.addEventListener('change', renderDebugGrid);
+      variantRadios.forEach(radio => radio.addEventListener('change', renderDebugGrid));
+    })();
+
+    runOcr(); // Begin OCR automatically after segmentation
+  });
+}
+
+// // ==== Step 3: OCR on each cell ====
+// async function runOcr() {
+//   ocrDigits = [];
+//   ocrConfidences = [];
+//   metaDiv.textContent = '';
+//   ocrProgress.value = 0; ocrProgress.max = 81; ocrProgress.style.display = "";
+//   ocrProgMsg.innerText = "OCR processing cells...";
+//   for (let i = 0; i < 81; ++i) {
+//     let canvas = cellCanvases[i];
+//     try {
+//       let { data } = await Tesseract.recognize(canvas, "eng", {
+//         tessedit_char_whitelist: "0123456789"
+//       });
+//       let digit = 0, conf = 0;
+//       let line = data.text.replace(/[^\d]/g, "");
+//       if (line.length === 1) {
+//         digit = parseInt(line);
+//         conf = data.words[0]?.confidence || data.confidence || 70;
+//       }
+//       ocrDigits[i] = digit;
+//       ocrConfidences[i] = conf;
+//     } catch {
+//       ocrDigits[i] = 0; ocrConfidences[i] = 0;
+//     }
+//     ocrProgress.value = i + 1;
+//     ocrProgMsg.innerText = "Processing cell " + (i + 1) + "/81";
+//   }
+//   assembleMainGrid(); // After all, fill input
+// }
+
+ 
+ // Step 3: OCR on each cell (multi-pass with numeric mode + DPI; ink/dataset heuristic + invert rescue)
+
+// Helper: create canvas from a data URL
+function dataUrlToCanvas(url) {
+  return new Promise(resolve => {
+    const img = new Image();
+    img.onload = function() {
+      const cnv = document.createElement('canvas');
+      cnv.width = img.width; cnv.height = img.height;
+      cnv.getContext('2d').drawImage(img, 0, 0);
+      resolve(cnv);
+    };
+    img.src = url;
+  });
+}
+
+// Helper: invert a canvas (returns a new canvas)
+function invertCanvasHelper(src) {
+  const cnv = document.createElement('canvas');
+  cnv.width = src.width; cnv.height = src.height;
+  const ctx = cnv.getContext('2d');
+  ctx.drawImage(src, 0, 0);
+  const im = ctx.getImageData(0, 0, cnv.width, cnv.height);
+  const a = im.data;
+  for (let i = 0; i < a.length; i += 4) {
+    a[i] = 255 - a[i];
+    a[i + 1] = 255 - a[i + 1];
+    a[i + 2] = 255 - a[i + 2];
+  }
+  ctx.putImageData(im, 0, 0);
+  return cnv;
+}
+
+// Helper: run one Tesseract pass with whitelist 1-9 and a PSM
+async function recognizeDigitOnce(canvas, cfg, psm) {
+  const res = await Tesseract.recognize(canvas, "eng", { ...cfg, tessedit_pageseg_mode: String(psm) });
+  const text = (res.data.text || "").replace(/[^1-9]/g, "");
+  const conf = res.data.confidence || 0;
+  return { digit: text ? parseInt(text[0], 10) : 0, conf };
+}
+
+// Helper: multi-variant voting using base/slim/thick and their inverted forms
+async function recognizeDigitWithVoting(canvas, baseCfg) {
+  const sources = [canvas];
+  if (canvas.dataset) {
+    if (canvas.dataset.variantBase) sources.push(await dataUrlToCanvas(canvas.dataset.variantBase));
+    if (canvas.dataset.variantSlim) sources.push(await dataUrlToCanvas(canvas.dataset.variantSlim));
+    if (canvas.dataset.variantThick) sources.push(await dataUrlToCanvas(canvas.dataset.variantThick));
+  }
+  // Add inverted versions
+  const inverted = sources.map(c => invertCanvasHelper(c));
+  sources.push(...inverted);
+
+  const votes = new Map(); // digit -> weighted score
+  let bestSingle = { digit: 0, conf: 0 };
+
+  for (const src of sources) {
+    let r = await recognizeDigitOnce(src, baseCfg, 10);
+    if (r.conf < 65) {
+      const r2 = await recognizeDigitOnce(src, baseCfg, 7);
+      if (r2.conf >= r.conf) r = r2;
     }
-    // Step 3: OCR on each cell
+    if (r.digit >= 1 && r.digit <= 9) {
+      votes.set(r.digit, (votes.get(r.digit) || 0) + (r.conf || 0));
+      if (r.conf > bestSingle.conf) bestSingle = r;
+    }
+  }
+
+  // Winner by total confidence weight; fallback to best single read
+  let bestDigit = bestSingle.digit;
+  let bestScore = bestSingle.conf;
+  for (const [d, score] of votes.entries()) {
+    if (score > bestScore) { bestScore = score; bestDigit = d; }
+  }
+  return { digit: bestDigit || 0, conf: Math.round(bestScore) || bestSingle.conf || 0 };
+}
+
+    // ===== Template-matching helpers (font-based) to complement Tesseract =====
+    // Convert a canvas to a binary mask (black ink = 1) at fixed size
+    function canvasToBinaryMask(cnv, size = 128) {
+      const tmp = document.createElement('canvas');
+      tmp.width = size; tmp.height = size;
+      const ctx = tmp.getContext('2d');
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(0, 0, size, size);
+      ctx.drawImage(cnv, 0, 0, size, size);
+      const img = ctx.getImageData(0, 0, size, size).data;
+      const mask = new Uint8Array(size * size);
+      let count = 0;
+      for (let i = 0, j = 0; i < img.length; i += 4, j++) {
+        const v = (img[i] + img[i + 1] + img[i + 2]) / 3;
+        if (v < 128) { mask[j] = 1; count++; }
+      }
+      return { mask, count, size };
+    }
+    // Build and cache simple font templates for digits 1..9
+    function buildOcrTemplates(size = 128) {
+      if (window.__OCR_TEMPLATES && window.__OCR_TEMPLATES.size === size) return window.__OCR_TEMPLATES;
+      const fonts = [
+        `900 ${Math.floor(size * 0.78)}px Arial`,
+        `bold ${Math.floor(size * 0.78)}px Helvetica`,
+        `bold ${Math.floor(size * 0.78)}px Verdana`,
+        `900 ${Math.floor(size * 0.78)}px "Arial Black"`,
+        `700 ${Math.floor(size * 0.78)}px Impact`
+      ];
+      const list = [];
+      for (let d = 1; d <= 9; d++) {
+        for (const font of fonts) {
+          const cnv = document.createElement('canvas');
+          cnv.width = size; cnv.height = size;
+          const ctx = cnv.getContext('2d');
+          ctx.fillStyle = '#fff';
+          ctx.fillRect(0, 0, size, size);
+          ctx.fillStyle = '#000';
+          ctx.font = font;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(String(d), size / 2, Math.round(size * 0.54));
+          const m = canvasToBinaryMask(cnv, size);
+          list.push({ digit: d, mask: m.mask, count: m.count, size });
+        }
+      }
+      window.__OCR_TEMPLATES = { list, size };
+      return window.__OCR_TEMPLATES;
+    }
+    function scoreIoU(maskA, countA, maskB, countB) {
+      let inter = 0;
+      for (let i = 0; i < maskA.length; i++) if (maskA[i] & maskB[i]) inter++;
+      const union = countA + countB - inter;
+      return union ? inter / union : 0;
+    }
+    function classifyByTemplates(cnv) {
+      const size = 128;
+      const src = canvasToBinaryMask(cnv, size);
+      const { list } = buildOcrTemplates(size);
+      let bestDigit = 0, bestScore = 0;
+      for (const t of list) {
+        const s = scoreIoU(src.mask, src.count, t.mask, t.count);
+        if (s > bestScore) { bestScore = s; bestDigit = t.digit; }
+      }
+      return { digit: bestDigit, conf: Math.round(bestScore * 100) };
+    }
+    async function recognizeDigitEnsemble(canvas, baseCfg) {
+      const tess = await recognizeDigitWithVoting(canvas, baseCfg);
+      const templ = classifyByTemplates(canvas);
+      const votes = new Map();
+      if (tess.digit) votes.set(tess.digit, (votes.get(tess.digit) || 0) + (tess.conf || 0));
+      if (templ.digit) votes.set(templ.digit, (votes.get(templ.digit) || 0) + (templ.conf * 0.9));
+      let finalDigit = 0, finalScore = -1;
+      for (const [d, s] of votes.entries()) if (s > finalScore) { finalScore = s; finalDigit = d; }
+      let finalConf = Math.round(Math.max(tess.conf || 0, templ.conf || 0));
+      if (!tess.digit || (tess.conf || 0) < 65) {
+        if (templ.conf > finalConf) { finalDigit = templ.digit; finalConf = templ.conf; }
+      }
+      return { digit: finalDigit, conf: finalConf };
+    }
+
     async function runOcr() {
       ocrDigits = [];
       ocrConfidences = [];
-      metaDiv.textContent = '';
+      metaDiv.textContent = "";
       ocrProgress.value = 0; ocrProgress.max = 81; ocrProgress.style.display = "";
       ocrProgMsg.innerText = "OCR processing cells...";
-      for (let i = 0; i < 81; ++i) {
-        let canvas = cellCanvases[i];
-        try {
-          let { data } = await Tesseract.recognize(canvas, "eng", {
-            tessedit_char_whitelist: "0123456789"
-          });
-          let digit = 0, conf = 0;
-          let line = data.text.replace(/[^\d]/g, "");
-          if (line.length === 1) {
-            digit = parseInt(line);
-            conf = data.words[0]?.confidence || data.confidence || 70;
-          }
-          ocrDigits[i] = digit;
-          ocrConfidences[i] = conf;
-        } catch {
-          ocrDigits[i] = 0; ocrConfidences[i] = 0;
+
+      const segVals = document.getElementById("segValsGrid");
+
+      // Heuristic: use preprocessing ink metric if available, otherwise sample pixels
+      function hasInk(cnv) {
+        const inkAttr = cnv.dataset && cnv.dataset.ink ? parseInt(cnv.dataset.ink, 10) : NaN;
+        if (!Number.isNaN(inkAttr)) {
+          // canvas is ~128x128 now; accept thin digits with small ink
+          return inkAttr > 15;
         }
+        const ctx = cnv.getContext("2d");
+        const img = ctx.getImageData(0, 0, cnv.width, cnv.height).data;
+        let dark = 0, total = 0;
+        const step = 4 * 4; // sample every 4th pixel
+        for (let i = 0; i < img.length; i += step) {
+          const r = img[i], g = img[i + 1], b = img[i + 2];
+          if ((r + g + b) < 700) dark++;
+          total++;
+        }
+        return (dark / Math.max(1, total)) > 0.003;
+      }
+
+      function invertCanvas(src) {
+        const cnv = document.createElement("canvas");
+        cnv.width = src.width; cnv.height = src.height;
+        const sctx = src.getContext("2d");
+        const dctx = cnv.getContext("2d");
+        dctx.drawImage(src, 0, 0);
+        const im = dctx.getImageData(0, 0, cnv.width, cnv.height);
+        const a = im.data;
+        for (let i = 0; i < a.length; i += 4) {
+          a[i] = 255 - a[i];
+          a[i + 1] = 255 - a[i + 1];
+          a[i + 2] = 255 - a[i + 2];
+        }
+        dctx.putImageData(im, 0, 0);
+        return cnv;
+      }
+
+      const baseCfg = {
+        tessedit_char_whitelist: "123456789",
+        user_defined_dpi: "300",
+        load_system_dawg: "0",
+        load_freq_dawg: "0",
+        classify_bln_numeric_mode: "1",
+        segment_penalty_garbage: "1",
+        segment_penalty_dict_nonword: "1"
+      };
+
+      for (let i = 0; i < 81; ++i) {
+        const canvas = cellCanvases[i];
+        let bestDigit = 0, bestConf = 0;
+
+        if (!hasInk(canvas)) {
+          ocrDigits[i] = 0;
+          ocrConfidences[i] = 0;
+        } else {
+          try {
+            const r = await recognizeDigitEnsemble(canvas, baseCfg);
+            bestDigit = r.digit;
+            bestConf = r.conf;
+          } catch (e) {
+            console.error(e);
+          }
+
+          ocrDigits[i] = bestDigit || 0;
+          ocrConfidences[i] = bestConf || 0;
+        }
+
+        // Update debug values grid (add color for low-confidence)
+        if (segVals && segVals.children[i]) {
+          const el = segVals.children[i];
+          el.textContent = ocrDigits[i] ? String(ocrDigits[i]) : "";
+          el.title = (ocrDigits[i] ? ("Digit: " + ocrDigits[i] + " ") : "Empty ") +
+                     "(conf: " + Math.round(ocrConfidences[i] || 0) + ")";
+          el.style.color = (ocrDigits[i] && ocrConfidences[i] < 65) ? "#c01717" : "#ab1555";
+        }
+
         ocrProgress.value = i + 1;
         ocrProgMsg.innerText = "Processing cell " + (i + 1) + "/81";
       }
+
+      // Quick summary with metrics
+      const filled = ocrDigits.filter(d => d > 0).length;
+      const avgConf = ocrDigits.reduce((sum, d, i) => sum + (d > 0 ? ocrConfidences[i] : 0), 0) / Math.max(1, filled);
+      const lowConf = ocrDigits.filter((d, i) => d > 0 && ocrConfidences[i] < 65).length;
+      metaDiv.innerHTML = `OCR complete: <strong>${filled}/81</strong> filled | Avg conf: <strong>${Math.round(avgConf)}%</strong> | Low conf: <strong>${lowConf}</strong>. Edit if needed, then click Solve.`;
       assembleMainGrid();
     }
-    // Step 4: Auto-pop UI grid
+
+    // ==== Step 4: Populate grid with results ====
     function assembleMainGrid() {
       mainGridDiv.innerHTML = "";
-      for (let r=0; r<9; r++) {
-        for (let c=0; c<9; c++) {
-          let idx = r*9 + c;
+      for (let r=0;r<9;r++) {
+        for (let c=0;c<9;c++) {
+          let idx = r*9+c;
           let inp = document.createElement("input");
           inp.type = "text";
           inp.maxLength = 1;
-          inp.className = "mainCell" + (ocrConfidences[idx] && ocrConfidences[idx] < 65 ? " ocr-lowconf" : "");
+          inp.className = "mainCell" + (ocrConfidences[idx] && ocrConfidences[idx]<65 ? " ocr-lowconf" : "");
           inp.value = ocrDigits[idx] ? ocrDigits[idx] : "";
           mainGridDiv.appendChild(inp);
         }
       }
       ocrProgMsg.innerText = "";
       ocrProgress.style.display = "none";
-      metaDiv.textContent = "Grid extracted! Check values, edit any OCR mistakes, then click Solve.";
+      // metaDiv.textContent = "Grid extracted! Edit if needed, then click Solve."; // Moved to runOcr
       solveBtn.style.display = "";
-      // Optionally scroll into view
-      setTimeout(() => mainGridDiv.scrollIntoView({ behavior: "smooth", block: "center" }), 300);
+      setTimeout(()=>mainGridDiv.scrollIntoView({behavior:"smooth"}),220);
     }
-  </script>
+
+    // ==== Tuning presets ====
+    function applyPreset(preset) {
+      const presets = {
+        conservative: { S_MAX: 35, V_MIN: 210, MARGIN: 0.10, ADAPTIVE_BLOCK: 17, ADAPTIVE_C: 1, DILATE: 1 },
+        balanced: { S_MAX: 100, V_MIN: 160, MARGIN: 0.12, ADAPTIVE_BLOCK: 13, ADAPTIVE_C: 2, DILATE: 3 },
+        aggressive: { S_MAX: 120, V_MIN: 150, MARGIN: 0.15, ADAPTIVE_BLOCK: 11, ADAPTIVE_C: 3, DILATE: 3 },
+        "very-aggressive": { S_MAX: 150, V_MIN: 140, MARGIN: 0.18, ADAPTIVE_BLOCK: 9, ADAPTIVE_C: 4, DILATE: 4 }
+      };
+      const p = presets[preset] || presets.balanced;
+      window.OCR_TUNE_S_MAX = p.S_MAX;
+      window.OCR_TUNE_V_MIN = p.V_MIN;
+      window.OCR_TUNE_MARGIN = p.MARGIN;
+      window.OCR_TUNE_ADAPTIVE_BLOCK = p.ADAPTIVE_BLOCK;
+      window.OCR_TUNE_ADAPTIVE_C = p.ADAPTIVE_C;
+      window.OCR_TUNE_DILATE = p.DILATE;
+      // Re-run segmentation and OCR
+      processBtn.disabled = false; // Allow re-click
+      console.log(`Applied preset: ${preset}`);
+    }
+
+    // Add preset selector
+    (function initPresets() {
+      const presetDiv = document.createElement('div');
+      presetDiv.style.margin = '10px auto';
+      presetDiv.innerHTML = `
+        <label>Tuning Preset: 
+          <select id="presetSelect" onchange="applyPreset(this.value); this.closest('select').parentNode.querySelector('button').click();">
+            <option value="balanced">Balanced (default)</option>
+            <option value="conservative">Conservative</option>
+            <option value="aggressive">Aggressive</option>
+            <option value="very-aggressive">Very Aggressive</option>
+          </select>
+        </label>
+        <button onclick="document.getElementById('processBtn').click();">Re-run</button>
+      `;
+      processBtn.parentNode.insertBefore(presetDiv, processBtn.nextSibling);
+    })();
+</script>
 </body>
-</html>
+</html></script>
+</body>

@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PC File Receiver</title>
+  <style>
+    body { font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif; text-align: center; padding: 40px; }
+    img { border: 10px solid #f0f0f0; border-radius: 10px; margin-top: 20px; }
+    .url-box { margin-top: 20px; background: #eee; padding: 10px; display: inline-block; border-radius: 6px; }
+    .container { max-width: 720px; margin: 0 auto; }
+    .err { color: #b00020; margin-top: 12px; }
+  </style>
+  <script src="https://cdn.jsdelivr.net/npm/qrcode@1.5.1/build/qrcode.min.js"></script>
+</head>
+<body>
+  <div class="container">
+    <h1>Scan to Upload Screenshot</h1>
+    <p>Scan this QR code with your mobile to transfer files.</p>
+    <img id="qr" alt="QR Code" width="350" height="350" />
+    <canvas id="qrCanvas" width="350" height="350" style="display:none;border:10px solid #f0f0f0;border-radius:10px;margin-top:20px;"></canvas>
+    <div class="url-box">Or visit manually: <b id="url">Resolving…</b></div>
+    <p style="margin-top:30px;color:#666">Ensure your phone and PC are on the same Wi‑Fi.</p>
+    <div id="err" class="err" style="display:none"></div>
+  </div>
+
+  <script>
+    (async function () {
+      try {
+        const r = await fetch('/fileshare/meta', { cache: 'no-store' });
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        const d = await r.json();
+        const img = document.getElementById('qr');
+        const canvas = document.getElementById('qrCanvas');
+        // Set manual URL text
+        document.getElementById('url').textContent = d.uploadUrl || 'Unavailable';
+        // Prefer server QR; fallback to client-side if it fails or unavailable
+        if (d.qrPng) {
+          img.onerror = function () {
+            if (window.QRCode && canvas && d.uploadUrl) {
+              try {
+                canvas.style.display = 'inline';
+                img.style.display = 'none';
+                QRCode.toCanvas(canvas, d.uploadUrl, { width: 350, margin: 1 }, function () {});
+              } catch (_) {}
+            }
+          };
+          img.src = d.qrPng;
+        } else if (window.QRCode && canvas && d.uploadUrl) {
+          try {
+            canvas.style.display = 'inline';
+            img.style.display = 'none';
+            QRCode.toCanvas(canvas, d.uploadUrl, { width: 350, margin: 1 }, function () {});
+          } catch (_) {}
+        }
+      } catch (e) {
+        document.getElementById('url').textContent = 'Error resolving upload URL';
+        const err = document.getElementById('err');
+        err.textContent = 'Failed to load meta. Check that the server is running and firewall allows inbound connections.';
+        err.style.display = 'block';
+      }
+    })();
+
+    // Auto-redirect desktop to Sudoku when a new upload arrives
+    (function () {
+      const KEY = 'fileshare.lastSeenUploadId';
+      let baseline = localStorage.getItem(KEY) || null;
+
+      async function fetchLatest() {
+        try {
+          const r = await fetch('/fileshare/ocr/latest', { cache: 'no-store' });
+          if (!r.ok) return null;
+          const d = await r.json();
+          return d && d.uploadId ? d.uploadId : null;
+        } catch (_) { return null; }
+      }
+
+      (async function init() {
+        // Establish baseline so we don't auto-redirect immediately on first load
+        if (!baseline) {
+          baseline = await fetchLatest();
+          if (baseline) localStorage.setItem(KEY, baseline);
+        }
+        // Poll for new uploads and redirect this desktop tab to Sudoku with the uploadId
+        setInterval(async () => {
+          const latest = await fetchLatest();
+          if (latest && latest !== baseline) {
+            localStorage.setItem(KEY, latest);
+            window.location.href = '/index.html?uploadId=' + encodeURIComponent(latest);
+          }
+        }, 1500);
+      })();
+    })();
+  </script>
+</body>
+</html>

@@ -1,8 +1,0 @@
-/Users/harikorivi/Documents/GitHub/Suduko/src/main/java/com/example/sudoku/SudokuApplication.java
-/Users/harikorivi/Documents/GitHub/Suduko/src/main/java/com/example/sudoku/ocr/SudokuOcr.java
-/Users/harikorivi/Documents/GitHub/Suduko/src/main/java/com/example/sudoku/validation/SudokuValidator.java
-/Users/harikorivi/Documents/GitHub/Suduko/src/main/java/com/example/sudoku/controller/SudokuController.java
-/Users/harikorivi/Documents/GitHub/Suduko/src/main/java/com/example/sudoku/service/SudokuService.java
-/Users/harikorivi/Documents/GitHub/Suduko/src/main/java/com/example/sudoku/dto/SudokuResponse.java
-/Users/harikorivi/Documents/GitHub/Suduko/src/main/java/com/example/sudoku/solver/SudokuSolver.java
-/Users/harikorivi/Documents/GitHub/Suduko/src/main/java/com/example/sudoku/dto/SudokuRequest.java

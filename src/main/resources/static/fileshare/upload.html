@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Upload Screenshot</title>
+  <style>
+    body { font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif; padding: 20px; text-align: center; }
+    .wrap { max-width: 560px; margin: 0 auto; }
+    input[type="file"] { margin: 20px 0; padding: 20px; border: 2px dashed #ccc; width: 100%; box-sizing: border-box; border-radius: 8px; background: #fafafa; }
+    button { background-color: #007bff; color: white; padding: 15px 30px; border: none; font-size: 16px; border-radius: 8px; width: 100%; cursor: pointer; }
+    button:disabled { opacity: 0.6; cursor: not-allowed; }
+    .alert { color: #087f23; font-weight: 600; margin-bottom: 20px; display:none; }
+    .error { color: #b00020; font-weight: 600; margin-bottom: 20px; display:none; }
+    .hint { color: #666; font-size: 14px; margin-top: 12px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h2>Send Screenshot to PC</h2>
+
+    <div id="msg" class="alert"></div>
+    <div id="err" class="error"></div>
+
+    <form id="f" method="POST" action="/fileshare/upload" enctype="multipart/form-data">
+      <input id="file" type="file" name="file" accept="image/*" required>
+      <button id="btn" type="submit">Transfer File</button>
+    </form>
+
+    <div id="cta" style="display:none; margin: 14px 0;">
+      <button id="openSudokuBtn" type="button">Open Sudoku</button>
+      <div class="hint" id="ctaHint" style="display:none; margin-top:8px;">Tap to open the puzzle on the desktop</div>
+    </div>
+
+    <div class="hint">Only devices on the same Wi‑Fi/LAN can connect.</div>
+  </div>
+
+  <script>
+    // Show message from redirect (?message=...)
+    (function () {
+      const p = new URLSearchParams(location.search);
+      const m = p.get('message');
+      if (m) {
+        const el = document.getElementById('msg');
+        el.textContent = m;
+        el.style.display = 'block';
+      }
+    })();
+
+    // Optional UX: disable button until a file is chosen
+    (function () {
+      const input = document.getElementById('file');
+      const btn = document.getElementById('btn');
+      const err = document.getElementById('err');
+      function update() {
+        btn.disabled = !input.files || input.files.length === 0;
+        err.style.display = 'none';
+      }
+      input.addEventListener('change', update);
+      document.getElementById('f').addEventListener('submit', function (e) {
+        if (!input.files || input.files.length === 0) {
+          e.preventDefault();
+          err.textContent = 'Please select a file.';
+          err.style.display = 'block';
+        }
+      });
+      update();
+    })();
+    // Show CTA to open main page if uploadId present
+    (function () {
+      const p = new URLSearchParams(location.search);
+      const id = p.get('uploadId');
+      if (id) {
+        const btn = document.getElementById('openSudokuBtn');
+        const cta = document.getElementById('cta');
+        const hint = document.getElementById('ctaHint');
+        if (btn && cta) {
+          btn.onclick = function () {
+            location.href = '/index.html?uploadId=' + encodeURIComponent(id);
+          };
+          cta.style.display = 'block';
+          if (hint) hint.style.display = 'block';
+        }
+      }
+    })();
+  </script>
+</body>
+</html>
